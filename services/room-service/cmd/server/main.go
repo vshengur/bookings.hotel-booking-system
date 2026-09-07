@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,11 +19,8 @@ import (
 	"github.com/vshengur/bookings.room-service/internal/utils"
 	"github.com/vshengur/bookings.room-service/pkg/logger"
 	"go.uber.org/zap"
-	"google.golang.org/grpc"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-
-	pb "github.com/vshengur/bookings.room-service/proto"
 )
 
 func main() {
@@ -42,8 +38,7 @@ func main() {
 
 	logger.Log.Info("Starting Room Service",
 		zap.String("version", "1.0.0"),
-		zap.String("server_address", cfg.GetServerAddress()),
-		zap.String("grpc_address", cfg.GetGRPCAddress()))
+		zap.String("server_address", cfg.GetServerAddress()))
 
 	// Connect to database
 	db, err := initDatabase(cfg)
@@ -70,12 +65,6 @@ func main() {
 		logger.Log.Info("Successfully registered with Consul")
 		defer consulClient.Deregister()
 	}
-
-	// Start gRPC server in goroutine
-	grpcServer := grpc.NewServer()
-	pb.RegisterRoomServiceServer(grpcServer, &grpcRoomServer{service: roomService})
-
-	go startGRPCServer(grpcServer, cfg.GetGRPCAddress())
 
 	// Setup HTTP server with Gin
 	router := setupRouter(roomHandler)
@@ -111,8 +100,6 @@ func main() {
 	if err := httpServer.Shutdown(ctx); err != nil {
 		logger.Log.Error("HTTP Server forced to shutdown", zap.Error(err))
 	}
-
-	grpcServer.GracefulStop()
 
 	logger.Log.Info("Server exited successfully")
 }
@@ -187,19 +174,6 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 	return router
 }
 
-// startGRPCServer starts the gRPC server
-func startGRPCServer(server *grpc.Server, address string) {
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		logger.Log.Fatal("Failed to listen for gRPC", zap.Error(err))
-	}
-
-	logger.Log.Info("Starting gRPC server", zap.String("address", address))
-	if err := server.Serve(listener); err != nil {
-		logger.Log.Fatal("Failed to serve gRPC", zap.Error(err))
-	}
-}
-
 // startCleanupWorker runs periodic cleanup of expired reservations
 func startCleanupWorker(repo repository.RoomRepository) {
 	ticker := time.NewTicker(5 * time.Minute)
@@ -215,35 +189,3 @@ func startCleanupWorker(repo repository.RoomRepository) {
 	}
 }
 
-// grpcRoomServer implements the gRPC service
-type grpcRoomServer struct {
-	pb.UnimplementedRoomServiceServer
-	service services.RoomService
-}
-
-// Implement gRPC methods here
-// This is a placeholder - full implementation would include all proto methods
-func (s *grpcRoomServer) GetRoom(ctx context.Context, req *pb.GetRoomRequest) (*pb.GetRoomResponse, error) {
-	// Implementation would go here
-	return nil, nil
-}
-
-func (s *grpcRoomServer) CheckAvailability(ctx context.Context, req *pb.CheckAvailabilityRequest) (*pb.CheckAvailabilityResponse, error) {
-	// Implementation would go here
-	return nil, nil
-}
-
-func (s *grpcRoomServer) ReserveRoom(ctx context.Context, req *pb.ReserveRoomRequest) (*pb.ReserveRoomResponse, error) {
-	// Implementation would go here
-	return nil, nil
-}
-
-func (s *grpcRoomServer) ReleaseRoom(ctx context.Context, req *pb.ReleaseRoomRequest) (*pb.ReleaseRoomResponse, error) {
-	// Implementation would go here
-	return nil, nil
-}
-
-func (s *grpcRoomServer) SearchRooms(ctx context.Context, req *pb.SearchRoomsRequest) (*pb.SearchRoomsResponse, error) {
-	// Implementation would go here
-	return nil, nil
-}

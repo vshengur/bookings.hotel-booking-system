@@ -99,9 +99,13 @@ Query parameters:
 - `GET /health` - Health check
 - `GET /metrics` - Prometheus metrics
 
-### gRPC API
+### gRPC API — not implemented
 
-See `proto/room.proto` for complete gRPC service definition.
+`proto/room.proto` describes a planned gRPC surface, but no server was ever generated or
+wired up — `cmd/server/main.go` used to reference a `pb` package that was never committed
+(gitignored, generate-locally-only), which meant the service didn't build from a clean
+checkout. That dead code was removed; the REST API above is the only thing that actually
+runs. Treat `room.proto` as an unimplemented design sketch, not a current contract.
 
 ## Database Schema
 

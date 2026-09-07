@@ -6,9 +6,20 @@ copy for other Go services, not auth-service's flat one. `.go-arch-lint.yml` enf
 `handlers → services → repository → models` here and currently passes clean — keep it that
 way; don't add a direct `handlers → repository` shortcut even though Go wouldn't stop you.
 
-Has some test coverage (`tests/unit/pricing_strategy_test.go`, `room_builder_test.go`) but
-not for the handlers — the three endpoints bookings-service actually calls
-(`contracts/openapi/room-service.yaml`) have no test coverage of their own.
+**Zero tests exist.** `tests/unit/pricing_strategy_test.go` and `room_builder_test.go` used
+to be here but tested functions (`NewBasePricingStrategy`, `NewRoomBuilder`, etc.) removed
+in an earlier refactor ("Remove pricing logic from Room Service") — the tests were never
+deleted alongside the code they tested, so `go test ./...` had been failing to even build
+silently until this was cleaned up. Same caveat as auth-service/pricing-service: the first
+test added here also sets up the pattern.
+
+**This service didn't build from a clean checkout until recently.**
+`cmd/server/main.go` had a vestigial gRPC server (`grpcRoomServer`, every method a
+`return nil, nil` stub) importing a generated `proto` package that was gitignored and
+never committed — so `go build ./...` failed on a fresh clone. Removed entirely; the
+service is REST-only in practice (see `contracts/openapi/room-service.yaml` and
+`README.md`'s gRPC section). If you're tempted to re-add gRPC here, generate and commit
+the code this time, and update the CLAUDE.md/README/openapi docs together.
 
 ## Where things live
 - Migrations: versioned SQL files under `migrations/` (`001_...` through `008_...`), not
