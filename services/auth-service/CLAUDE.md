@@ -17,14 +17,12 @@ pricing-service: the first test added also sets up the pattern for the rest.
   (`GET /validate-token`) and the unused gRPC `contracts/proto/auth.proto` — see root
   `CLAUDE.md`'s gRPC Contracts section. If you fix a bug in one, check whether the other
   needs the same fix; they share no code.
-- `services/consul.go` — service registration/discovery. `CONSUL_FOLDER` env var picks the
-  KV namespace for secrets (default `config`).
-- **`config/config.go` depends on `services`** (`services.LoadConsulServiceConfig()`,
-  `services.GetConsulSecret()`) — a real layering inversion: config is meant to be the most
-  foundational package, but it reaches into `services` to pull secrets from Consul.
-  `.go-arch-lint.yml` deliberately does *not* allow this and will report it — that's a
-  known, currently-failing check, not a bug in the linter config. Fix by moving the Consul
-  KV client itself below `config` (or into `config`) rather than adding an exception.
+- `config/consul.go` — Consul KV client used only to load config values (`CONSUL_FOLDER`
+  env var picks the KV namespace, default `config`). Used to live in `services/consul.go`,
+  which made `config` depend on `services` — a real layering inversion, since config is
+  meant to be the most foundational package. Moved once `.go-arch-lint.yml` caught it; if
+  you need Consul access from elsewhere, add it there deliberately, don't reintroduce a
+  `services` import into `config` to route around this.
 - `models/user.go`: `UserID` (string UUID) is the cross-service guestId — reference that,
   not the GORM-internal numeric `ID`, if another service ever needs to key off a user.
 

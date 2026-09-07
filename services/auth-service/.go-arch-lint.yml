@@ -58,10 +58,7 @@ deps:
     mayDependOn: [config]
     anyVendorDeps: true
   config:
-    # Intentionally NOT allowed to depend on services. config/config.go currently calls
-    # services.LoadConsulServiceConfig()/GetConsulSecret() — config (which should be the
-    # most foundational layer) reaching into services is a real inversion, not modeled
-    # here as allowed. This check is expected to fail until that's fixed by moving the
-    # Consul KV client itself into its own component (or into config) so services doesn't
-    # need to sit below config.
+    # config must stay the most foundational package — nothing above it. The Consul KV
+    # client used to live in services/consul.go (config called into services to load its
+    # own values from Consul, a real inversion); it's now config/consul.go instead.
     anyVendorDeps: true

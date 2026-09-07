@@ -36,11 +36,10 @@ go-arch-lint check --project-path services/auth-service --arch-file .go-arch-lin
 
 (`--arch-file` is relative to `--project-path`, not the cwd.)
 
-room-service passes clean. **auth-service currently reports one real, known violation**:
-`config` depends on `services` (`config.go` calls `services.LoadConsulServiceConfig()`) —
-config, which should be the most foundational package, reaches into the services layer to
-pull Consul secrets. This is deliberately left failing rather than modeled as allowed —
-see `services/auth-service/CLAUDE.md`. Fix the code, don't add an exception to the config.
+Both pass clean. auth-service's `config` package used to depend on `services` for Consul
+KV access — a real layering inversion this linter caught — fixed by moving the Consul
+client into `config/consul.go` (see `services/auth-service/CLAUDE.md`) rather than adding
+an exception to the config.
 
 Install: `go install github.com/fe3dback/go-arch-lint@latest` (needs Go ≥ 1.25 to build the
 tool itself — unrelated to the Go 1.23 the services themselves target).

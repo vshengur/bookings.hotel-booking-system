@@ -5,7 +5,6 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/spf13/viper"
-	"github.com/vshengur/bookings.auth-service/services"
 )
 
 type Config struct {
@@ -35,7 +34,7 @@ func LoadConfig() {
 	viper.AutomaticEnv()
 
 	// Шаг 3: Загрузка конфигурации Consul
-	services.LoadConsulServiceConfig()
+	LoadConsulServiceConfig()
 
 	// Чтение из Consul (если не найдено в ENV или .env)
 	AppConfig = &Config{
@@ -64,7 +63,7 @@ func getConfigValue(key string) string {
 	}
 
 	// Если не найдено, читаем из Consul
-	value, err := services.GetConsulSecret(key)
+	value, err := GetConsulSecret(key)
 	if err != nil {
 		log.Printf("Error fetching key %s from Consul: %v", key, err)
 	}
