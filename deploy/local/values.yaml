@@ -1,0 +1,10 @@
+imageTag: local
+imagePullPolicy: Never
+secretName: booking-local-secrets
+storageSize: 1Gi
+postgresImage: postgres:16-alpine
+rabbitmqImage: rabbitmq:4.1-management
+mongoImage: mongo:6
+consulImage: hashicorp/consul:1.21
+seqImage: datalust/seq:2024
+gatewayImage: nginx:1.27-alpine
