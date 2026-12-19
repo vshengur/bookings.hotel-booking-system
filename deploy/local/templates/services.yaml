@@ -5,7 +5,19 @@
   "payment-service" (dict "port" 80 "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "Payment__EnablePspSimulation" "true" "RabbitMq__Host" "rabbitmq" "RabbitMq__Username" "booking" "Seq__Url" "http://seq:80"))
   "bookings-service" (dict "port" 80 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "ConnectionStrings__Mongo" "mongodb://mongodb" "RabbitMq__Username" "booking" "PricingService__AllowTestRates" "true" "PaymentService__Url" "http://payment-service:80" "RoomService__Url" "http://room-service:8083" "Serilog__WriteTo__1__Args__serverUrl" "http://seq:80"))
   "booking-frontend" (dict "port" 80 "env" (dict)) -}}
+{{- range $name, $tag := .Values.imageTags }}
+  {{- if not (hasKey $apps $name) }}
+    {{- fail (printf "Unknown service in imageTags: %s" $name) }}
+  {{- end }}
+  {{- if not (regexMatch "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$" (toString $tag)) }}
+    {{- fail (printf "Invalid image tag for %s" $name) }}
+  {{- end }}
+{{- end }}
 {{- range $name, $cfg := $apps }}
+{{- $tag := $.Values.imageTag }}
+{{- if hasKey $.Values.imageTags $name }}
+  {{- $tag = get $.Values.imageTags $name }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -16,7 +28,10 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: {{ $name }} }
+metadata:
+  name: {{ $name }}
+  labels:
+    helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
   replicas: 1
   selector:
@@ -27,7 +42,7 @@ spec:
     spec:
       containers:
         - name: {{ $name }}
-          image: {{ printf "hotel-booking/%s:%s" $name $.Values.imageTag | quote }}
+          image: {{ printf "hotel-booking/%s:%s" $name (toString $tag) | quote }}
           imagePullPolicy: {{ $.Values.imagePullPolicy }}
           ports: [{ containerPort: {{ $cfg.port }} }]
           {{- if ne $name "booking-frontend" }}

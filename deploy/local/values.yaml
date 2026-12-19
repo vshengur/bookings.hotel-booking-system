@@ -1,4 +1,6 @@
 imageTag: local
+# Optional overrides for individual services in a single-node cluster.
+imageTags: {}
 imagePullPolicy: Never
 secretName: booking-local-secrets
 storageSize: 1Gi
