@@ -1,4 +1,4 @@
-{{- range $name, $db := dict "auth-db" "authdb" "room-db" "room_service_db" "pricing-db" "pricing_db" "payment-db" "payment" "bookings-db" "booking" }}
+{{- range $name, $db := dict "auth-db" "authdb" "room-db" "room_service_db" "pricing-db" "pricing_db" "payment-db" "payment" "bookings-db" "booking" "notification-db" "notifications" }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

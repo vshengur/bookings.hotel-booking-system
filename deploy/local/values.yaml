@@ -10,3 +10,4 @@ mongoImage: mongo:6
 consulImage: hashicorp/consul:1.21
 seqImage: datalust/seq:2024
 gatewayImage: nginx:1.27-alpine
+mailpitImage: axllent/mailpit:v1.27.8

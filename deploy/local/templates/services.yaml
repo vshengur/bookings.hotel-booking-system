@@ -4,6 +4,7 @@
   "pricing-service" (dict "port" 5003 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:5003" "Consul__Address" "http://consul:8500" "Database__AutoMigrate" "true"))
   "payment-service" (dict "port" 80 "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "Payment__EnablePspSimulation" "true" "RabbitMq__Host" "rabbitmq" "RabbitMq__Username" "booking" "Seq__Url" "http://seq:80"))
   "bookings-service" (dict "port" 80 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "ConnectionStrings__Mongo" "mongodb://mongodb" "RabbitMq__Username" "booking" "PricingService__AllowTestRates" "true" "PaymentService__Url" "http://payment-service:80" "RoomService__Url" "http://room-service:8083" "Serilog__WriteTo__1__Args__serverUrl" "http://seq:80"))
+  "notification-service" (dict "port" 8080 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:8080" "Mailpit__Enabled" "true"))
   "booking-frontend" (dict "port" 80 "env" (dict)) -}}
 {{- range $name, $tag := .Values.imageTags }}
   {{- if not (hasKey $apps $name) }}
@@ -45,7 +46,7 @@ spec:
           image: {{ printf "hotel-booking/%s:%s" $name (toString $tag) | quote }}
           imagePullPolicy: {{ $.Values.imagePullPolicy }}
           ports: [{ containerPort: {{ $cfg.port }} }]
-          {{- if ne $name "booking-frontend" }}
+          {{- if not (has $name (list "booking-frontend" "notification-service")) }}
           envFrom:
             - secretRef: { name: {{ $.Values.secretName }} }
             {{- if eq $name "auth-service" }}
@@ -54,6 +55,14 @@ spec:
           {{- end }}
           {{- if $cfg.env }}
           env:
+            {{- if eq $name "notification-service" }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secretName }}, key: postgres-password }
+            - name: RabbitMq__Password
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secretName }}, key: rabbitmq-password }
+            {{- end }}
             {{- if has $name (list "bookings-service" "payment-service" "room-service") }}
             - name: BOOKING_SERVICE_KEY
               valueFrom:
