@@ -394,6 +394,7 @@
   - Email (read-only, от Google OAuth)
   - Phone
 - Preferences:
+  - [x] Тип номера и этаж с возможностью сбросить каждый выбор
   - Language (dropdown)
   - Currency (dropdown)
   - Notification preferences (checkboxes)
@@ -402,11 +403,11 @@
 - "Logout" button
 
 **API:**
+- `POST /api/guests`
 - `GET /api/guests/me`
 - `PUT /api/guests/me`
 
-**Mock strategy:**
-- localStorage для профиля
+В PoC профиль загружается через основной Gateway из Guest Service. Пользователь заполняет недостающие имя или фамилию вручную. Email берётся из Google. Выбор типа номера и этажа сохраняется в профиле. Он не ограничивает выдачу и не гарантирует конкретный номер.
 
 ---
 
@@ -1422,11 +1423,12 @@ npx @angular/cli new admin-frontend --routing --style=scss --strict
 - [ ] Cancel booking modal
 - [ ] Mock fallback
 
-**4.2 Экран 8: User Profile (/profile) ✅**
-- [ ] Profile form
+**4.2 Экран 8: User Profile (/profile)**
+- [x] Форма профиля и создание при первом входе через Google
 - [ ] Avatar upload (на S3 или Cloudinary)
-- [ ] Интеграция с `GET/PUT /api/guests/me`
-- [ ] Logout button
+- [x] Интеграция с `GET/PUT /api/guests/me`
+- [x] Logout button
+- [x] Проверки доступа двух гостей и времени чтения профиля на [странице PoC](POC_RUNBOOK.md#ui-kubernetes)
 
 **4.3 Auth Integration ✅**
 - [ ] Google OAuth callback handling (`/auth/callback`)
@@ -1794,8 +1796,9 @@ npx @angular/cli new admin-frontend --routing --style=scss --strict
 | `GET /api/rooms/:id/availability` | Room Service | ❌ Missing | ✅ Yes | **P1 - High** |
 | `POST /api/payment/intent` | Payment Service | ✅ Ready (PAY-001: контракт изменён — `{ bookingId, amount, currency }`) | ❌ No need | **P0 - Critical** |
 | `POST /api/payment/webhook` | Payment Service | ⚠️ Ready, HMAC не реализован (PAY-002) | ❌ No need | **P0 - Critical** |
-| `GET /api/guests/me` | Guest Service | ❌ Missing | ✅ Yes | **P2 - Medium** |
-| `PUT /api/guests/me` | Guest Service | ❌ Missing | ✅ Yes | **P2 - Medium** |
+| `POST /api/guests` | Guest Service | ✅ Ready | ❌ No need | **P2 - Medium** |
+| `GET /api/guests/me` | Guest Service | ✅ Ready | ❌ No need | **P2 - Medium** |
+| `PUT /api/guests/me` | Guest Service | ✅ Ready | ❌ No need | **P2 - Medium** |
 | `GET /api/pricing/quote` | Pricing Service | ✅ Ready | ❌ No need | **P1 - High** |
 | `GET /login` (OAuth) | Auth Service | ✅ Ready | ❌ No need | **P0 - Critical** |
 | `GET /callback` | Auth Service | ✅ Ready | ❌ No need | **P0 - Critical** |
@@ -1876,15 +1879,15 @@ const apiClient = useMemo(() => {
   - [ ] Протестировать интеграцию
   - [ ] Удалить mock код (опционально, можно оставить для dev mode)
 
-- [ ] Guest Service готов:
-  - [ ] Обновить feature flag
-  - [ ] Протестировать профиль
+- [ ] Guest Service
+  - [x] Подключить реальный API в PoC
+  - [x] Протестировать профиль
   - [ ] Проверить GDPR endpoints (data export, deletion)
 
-- [ ] Notification Service готов:
-  - [ ] Подключить WebSocket endpoint
-  - [ ] Протестировать real-time уведомления
-  - [ ] Проверить email templates
+- [x] Notification Service в PoC
+  - [x] Подключить WebSocket endpoint
+  - [x] Протестировать real-time уведомления
+  - [x] Проверить email templates через Mailpit
 
 ---
 

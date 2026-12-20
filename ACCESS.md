@@ -1,0 +1,42 @@
+# Доступ в PoC
+
+Пути указаны относительно gateway. Вход через Google. auth-service выдаёт JWT на 24 часа. Смена роли применяется к новым токенам. До запуска проверить ранее созданные записи admin, поскольку раньше CRUD не требовал входа. Для немедленного отзыва старых JWT сменить JWT_SECRET.
+
+| Метод и путь | Политика и рекомендации |
+|---|---|
+| GET /, /healthz, OPTIONS API | Публичные ответы gateway и CORS |
+| GET /api/auth/login, /api/auth/callback | Публичные, callback требует cookie state и код Google |
+| GET /api/auth/validate-token, /api/auth/validate-admin | Валидный Bearer, для второго только admin |
+| GET /api/auth/health | Публичный в PoC, перед публикацией закрыть |
+| POST /api/guests, GET и PUT /api/guests/me | В Compose и начиная с чарта 0.4.0 только владелец. ID и email определяет auth-service. В теле запроса эти поля запрещены |
+| GET /api/guests/{id} | В Compose и начиная с чарта 0.4.0 только admin. Гость обращается через /me |
+| guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key. Gateway не публикует этот порт, /health и /metrics Guest Service |
+| GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |
+| GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
+| POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
+| POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
+| GET /api/pricing/active, /api/pricing/room/{roomId} и POST /api/pricing/calculate | Публичные |
+| POST /api/pricing/room-price и PUT, DELETE /api/pricing/room-price/{id} | admin |
+| GET /api/pricingrules/{id}, /active, /type/{ruleType}, POST /api/pricingrules, PUT, DELETE /api/pricingrules/{id} | admin |
+| POST /api/booking, GET /api/bookings?guestId=… | guestId совпадает с sub или admin |
+| GET /api/booking/{id}, POST /api/booking/{id}/cancel | Владелец или admin, чужая бронь возвращает 404 |
+| POST /api/booking/{id}/confirm | admin |
+| GET /api/notifications/history, GET /api/booking/notifications | Только собственные последние 30 уведомлений по JWT sub, включая роль admin. Параметр guestId не используется |
+| GET, PUT /api/notifications/preferences | Только владелец. JSON с обязательным логическим полем `emailEnabled`. В PoC только Mailpit |
+| GET /api/notifications/metrics | Только `admin` из проверенного auth-service JWT. Агрегаты SMTP в формате Prometheus, без адресов и идентификаторов. Без сессии 401, для гостя 403 |
+| POST /api/notifications/{id}/read, POST /api/booking/notifications/{id}/read | Только получатель. Повтор возвращает 204 с сохранением первой даты прочтения. Для чужого или отсутствующего ID возвращается 404 |
+| POST /hubs/booking/negotiate, GET, POST, DELETE /hubs/booking | Требуется JWT. На 5174 nginx для WebSocket переносит access_token в Authorization до передачи запроса gateway. Long Polling отправляет заголовок напрямую. Клиентских методов рассылки нет |
+| POST /payment/intent | Владелец или admin может получить существующее намерение. Создание только из bookings |
+| POST /payment/refund/{bookingId} | Только bookings с внутренним ключом |
+| GET /poc-check | Страница UI для авторизованного гостя только на http://localhost:5174 при пустом VITE_GATEWAY_URL. Сервисы проверяют доступ независимо от UI |
+| POST /payment/simulate/{bookingId} | Владелец или admin, только Development при включённой симуляции. Новый результат принимается до дедлайна в AwaitingPayment |
+| POST /payment/webhook | Без JWT, требуется X-Signature и проверка события в payment. Для неизвестного или ещё не готового intent возвращается 503 для повтора. Идентичный повтор принимается, конфликт результата возвращает 409 |
+| /_auth | Внутренний подзапрос Nginx |
+
+В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile.
+
+С релиза 26 за историю, настройки и хаб отвечает notification-service. Gateway и сервис проверяют JWT через auth-service. Маршрутов к Mailpit и базе уведомлений на Gateway нет. В старых версиях с чартом 0.2.0 доступны только прежние адреса истории и хаба через bookings-service.
+
+Событие SignalR `BookingInboxChanged` направляется только соединениям владельца по проверенному `sub`. Оно не содержит данных о брони. Клиент повторно запрашивает историю по JWT. При истечении JWT сервер закрывает соединение. После повторного подключения, при возврате фокуса и раз в минуту UI сверяет историю с API.
+
+Внутри сети оставить health, metrics, Hangfire, Swagger, OpenAPI и gRPC pricing (CalculatePrice, GetRoomPrice, GetAllActivePrices, reflection). Не публиковать порты приложений напрямую. Запросы записи каталога и управления пользователями проверяются самими сервисами. При недоступности auth-service защищённые операции не выполняются.

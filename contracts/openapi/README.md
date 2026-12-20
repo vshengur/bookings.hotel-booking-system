@@ -17,10 +17,9 @@ dev infra (`cd infra && make up`) and exports its live spec to this directory
 with `spectral` or `openapi-diff`. Wire this up before treating these three as
 CI-enforced contracts.
 
-## Go services (auth-service, room-service)
+## Go services (auth-service, room-service, guest-service)
 
-Neither has an OpenAPI generator wired up (no swaggo or equivalent) — their REST surface
-is undocumented. Full specs for every endpoint are not written yet.
+These services use hand-written API descriptions. `guest-service.yaml` covers the four profile routes exposed through the Gateway. Its internal email lookup uses `guest/v1/guest.proto`.
 
 `room-service.yaml` in this directory hand-documents only the three endpoints
 bookings-service actually calls (`/api/rooms/{id}/availability|reserve|release`), verified
@@ -30,7 +29,7 @@ directly against the Go handlers. It is a boundary contract, not a full API refe
 rewrite is a prefix strip, not an allowlist — all of `/login`, `/callback`, `/users`,
 `/validate-token` are reachable, not just what the still-scaffolding frontend currently
 calls). It also flags a real duplication found while writing it: REST `/validate-token`
-and the gRPC `ValidateToken` (`contracts/proto/auth.proto`) are two independent
+and the gRPC `ValidateToken` (`contracts/proto/auth/v1/auth.proto`) are two independent
 implementations of the same check with no shared code path — they can silently disagree
 if one changes without the other.
 

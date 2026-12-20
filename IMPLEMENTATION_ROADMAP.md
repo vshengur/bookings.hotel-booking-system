@@ -1,5 +1,16 @@
 # Hotel Booking System - Implementation Roadmap
 
+## Этапы PoC от 13 декабря 2026
+
+1. Google Sign in и собственный auth-service. [Маршруты и проверки](ACCESS.md). JWT, SignalR и изоляция броней проверены. Google OAuth callback успешно вернул пользователя в UI, список броней загружен.
+2. Затем сквозные UI и API проверки текущего каталога с тестовыми PSP и PMS. Два пользователя, конкурирующие даты, подтверждение, отмена, ошибка оплаты, 15 минут без оплаты через Hangfire, сохранение оплаченной брони после дедлайна.
+3. Локальный Minikube с Helm и Argo CD работает. Проверены обновление и откат образов на закреплённом коммите чарта, сохранность PVC и базовый доступ. [Запуск и откат](deploy/README.md#local-image-releases-with-argo-cd).
+4. В Minikube проверены два Google-аккаунта, реальный 15-минутный таймаут, сборка шести образов и откат Git-ревизии. [Сценарии UI](POC_RUNBOOK.md#ui-kubernetes).
+5. Проверены одновременная оплата и отмена, SignalR WebSocket, старые платежи и очередь ошибок. Закрыт пункт 3.7. [Восстановление после остановки bookings-service](deploy/README.md#inventory-recovery-test) проверено для подтверждения и отмены.
+6. Релиз 34 в Minikube использует локальный Helm-чарт 0.5.0. Argo CD управляет 21 развёртыванием и девятью PVC. [Guest Service](services/guest-service/README.md) обслуживает профили через основной Gateway. [Notification Service](services/notification-service/README.md) получает адрес по gRPC и отправляет тестовые письма в Mailpit.
+7. После каждого завершённого этапа проверяем изменения, делаем тематические коммиты, отправляем их в рабочую ветку и сверяем SHA на GitHub. Для `poc-roadmap-sync` настроен [CI](.github/workflows/ci.yml). Девять старых тестовых платежей остаются без изменений до решения о корректировке.
+
+
 ## Дата создания: 2026-01-18
 
 ---
@@ -55,8 +66,8 @@
    - Статус меняется на Confirmed
 
 7. **Уведомление**
-   - Система отправляет email с подтверждением бронирования
-   - Email содержит: номер бронирования, детали номера, даты, сумму, инструкции для заезда
+   - В PoC владелец получает уведомление в приложении и может перейти к брони.
+   - Планируется письмо с номером бронирования, деталями номера, датами, суммой и инструкциями для заезда.
 
 8. **Результат**
    - Пользователь получает подтвержденное бронирование
@@ -154,10 +165,10 @@
 
 #### Оставшиеся задачи:
 
-- [ ] **2.8. Интеграция с API Gateway**
-  - [ ] Добавить routing в gateway для `/api/rooms/**` → Room Service
-  - [ ] JWT authentication для admin endpoints (POST/PUT/DELETE rooms)
-  - [ ] Rate limiting
+- [x] **2.8. Интеграция с API Gateway**
+  - [x] Маршрутизация `/api/rooms/**` → Room Service
+  - [x] JWT authentication для admin endpoints (POST/PUT/DELETE rooms)
+  - [x] Общее ограничение nginx по IP, 10 запросов в секунду с burst 20
 
 ---
 
@@ -206,16 +217,17 @@
 
 **Файлы:**
 - [BookingController.cs](services/bookings-service/src/Api/Controllers/BookingController.cs)
-- [CreateBookingCommandHandler.cs](services/bookings-service/src/Application/Commands/CreateBookingCommandHandler.cs)
-- [BookingStateMachine.cs](services/bookings-service/src/Application/Saga/BookingStateMachine.cs)
+- [CreateBookingCommandHandler.cs](services/bookings-service/src/Application/Handlers/CreateBookingCommandHandler.cs)
+- [BookingStateMachine.cs](services/bookings-service/src/Infrastructure/Messaging/MassTransit/BookingStateMachine.cs)
 - [Booking.cs](services/bookings-service/src/Domain/Aggregates/Booking/Booking.cs)
 
 #### Задачи:
 
 - [ ] **3.1. Завершить Booking API endpoints**
-  - [ ] Добавить `GET /api/bookings` - список бронирований пользователя
+  - [x] Добавить `GET /api/bookings` - список бронирований пользователя
   - [ ] Добавить `PUT /api/booking/{id}` - редактирование (до подтверждения)
-  - [ ] Добавить pagination и filtering
+  - [x] Пагинация списка по guestId
+  - [ ] Дополнительные фильтры списка
 
 - [ ] **3.2. Интеграция с Room Service**
   - [x] Нормализовать тип идентификатора комнаты между сервисами (`Guid` vs `int64`)
@@ -224,7 +236,7 @@
   - [ ] gRPC клиент для Room Service (proto/room.proto)
   - [x] Метод `ReserveAsync()` - вызов `POST /api/rooms/{id}/reserve`
   - [x] Метод `ReleaseAsync()` - вызов `POST /api/rooms/{id}/release`
-  - [ ] Проверка доступности перед созданием бронирования
+  - [x] Проверка доступности перед созданием бронирования
 
 - [ ] **3.3. Валидация при создании**
   - [x] Проверка валидности дат (checkIn < checkOut, checkIn >= today)
@@ -246,15 +258,18 @@
   - [ ] Применение скидок и промокодов
   - [ ] Сохранение breakdown в booking
 
-- [ ] **3.6. Booking timeout handling**
-  - [ ] Schedule автоматическое истечение через 15 минут
-  - [ ] Освобождение резерва при истечении
-  - [ ] Уведомление пользователя
+- [x] **3.6. Booking timeout handling**
+  - [x] Hangfire планирует автоматическое истечение через 15 минут
+  - [x] Освобождение резерва при истечении
+  - [x] Личное уведомление об истечении резерва внутри приложения
 
-- [ ] **3.7. Concurrency hardening**
-  - [ ] Проверить гонки `confirm` vs `cancel`
-  - [ ] Проверить гонки user action vs saga transition
-  - [ ] Убедиться, что side effects не дублируются при конфликтующих обновлениях
+- [x] **3.7. Concurrency hardening**
+  - [x] Проверить оба порядка подтверждения и отмены с блокировкой строки PostgreSQL и повторным чтением статуса
+  - [x] Проверить одновременную оплату и отмену в UI, запоздалые события саги в тестах
+  - [x] Проверить единственный возврат тестового PSP при повторе, отсутствие подтверждения после отмены
+  - [x] Проверить восстановление после остановки процесса между вызовом room-service и фиксацией транзакции bookings
+  - [x] Защитить резерв от повторной заявки с тем же BookingId до и после фиксации первой заявки
+  - [x] Сохранять запуск саги в EF Outbox вместе с бронью, обрабатывать повторную доставку и планировать ответ тестового PMS через Hangfire
 
 ---
 
@@ -268,7 +283,7 @@
 **Реализовано:**
 - ✅ `POST /payment/intent` - создание payment intent (Stripe) — **обновлён в PAY-001**
 - ✅ `POST /payment/refund/{bookingId}` - возврат средств
-- ✅ `POST /payment/webhook` - webhook от Stripe
+- ✅ `POST /payment/webhook` - тестовый подписанный webhook
 - ✅ Database: PriceListItem, PaymentIntent (+ EF Core миграция: Amount bigint, ProviderRef, CreatedAt, unique index на BookingId)
 - ✅ gRPC service для inter-service communication
 - ✅ MassTransit publishing: PaymentAuthorized, PaymentFailed, **PaymentIntentCreated** (typed messages)
@@ -306,9 +321,10 @@
   - **Техдолг из PAY-001:** PAY-003 (Status string→enum), ARCH-001 (дальше довести orchestration из API service в полноценный Application Service)
 
 - [ ] **4.2. Webhook Security (КРИТИЧНО)**
-  - [ ] Реализовать HMAC signature validation (TODO в PaymentController.cs:74)
-  - [ ] Добавить idempotency для повторных webhook calls
-  - [ ] Логирование всех webhook events в отдельную таблицу
+  - [x] HMAC-SHA256 тестового webhook
+  - [ ] Проверить подпись и срок действия по протоколу выбранного PSP
+  - [x] Добавить idempotency для повторных webhook calls
+  - [x] Хранение принятых событий в таблице WebhookEvents
   - [ ] Rate limiting для webhook endpoint
 
 - [ ] **4.3. Улучшить Quote API**
@@ -389,49 +405,53 @@
 ---
 
 ### 6. Уведомления (Notifications)
-**Статус:** ❌ **ОТСУТСТВУЕТ**
-
-**Необходимо создать:** `services/notification-service`
+**Статус** — сервис, БД, хаб и тестовая почта работают в основном контуре. [Миграция и проверка Mailpit](deploy/README.md#notification-service).
 
 #### Задачи:
 
-- [ ] **6.1. Создать Notification Service (Go или C#)**
-  - [ ] Инициализировать проект
-  - [ ] Настроить database (PostgreSQL)
-  - [ ] Models: NotificationTemplate, NotificationLog, UserPreferences
+- [x] **Уведомления в приложении**
+  - [x] Записывать событие в EF outbox вместе со сменой статуса. В БД уведомлений обеспечить уникальность по паре booking_id и status.
+  - [x] После фиксации транзакции обновлять историю владельца через SignalR. При разрыве связи повторно получать данные через API.
+  - [x] Показывать последние 30 событий, число непрочитанных в этом списке, даты поездки и ссылку на бронь. Запоминать отметку о прочтении.
+  - [x] Проверить изоляцию владельца, истечение сессии и восстановление после принудительной остановки сервиса.
+
+- [ ] **6.1. Notification Service на C#**
+  - [x] Инициализировать проект
+  - [x] Настроить database (PostgreSQL)
+  - [x] Шаблоны в коде, журнал email_outbox и notification_preferences
   - [ ] Service registration в Consul
-  - [ ] Health checks
+  - [x] Health checks
 
 - [ ] **6.2. Email Integration**
   - [ ] Выбрать email provider (SendGrid, AWS SES, Mailgun)
-  - [ ] Настроить SMTP или API клиент
-  - [ ] HTML email templates
+  - [x] Локальный SMTP только через Mailpit, синтетические адреса guest.test
+  - [x] HTML email templates
   - [ ] Templating engine (Handlebars, Liquid и т.д.)
 
 - [ ] **6.3. Email Templates**
-  - [ ] Booking Confirmation
-  - [ ] Payment Receipt
-  - [ ] Booking Cancellation
+  - [x] Booking Confirmation с номером PMS, включая восстановление после сбоя
+  - [x] Уведомления о создании, поступлении оплаты, ошибке и таймауте
+  - [ ] Фискальный чек
+  - [x] Booking Cancellation
   - [ ] Check-in Reminder (за 24 часа)
   - [ ] Invoice/Receipt
   - [ ] Password Reset
   - [ ] Welcome Email
 
-- [ ] **6.4. MassTransit Consumers**
-  - [ ] Consumer для BookingCreated → Send confirmation
-  - [ ] Consumer для PaymentAuthorized → Send receipt
-  - [ ] Consumer для BookingConfirmed → Send final confirmation
-  - [ ] Consumer для BookingCancelled → Send cancellation
-  - [ ] Consumer для BookingExpired → Send expiration notice
+- [x] **6.4. MassTransit**
+  - [x] Один контракт BookingStatusChangedV1 и постоянная очередь booking-status-notifications-v1.
+  - [x] Created и Reserved после PaymentAuthorized формируют только тестовые письма.
+  - [x] Confirmed, Cancelled, Failed и Expired создают личное уведомление и задание для Mailpit с учётом настроек.
+  - [x] Получить ранее отправленные события после первого запуска потребителя, исключить дубли и проверить повторную доставку SMTP.
 
 - [ ] **6.5. API Endpoints**
   - [ ] `POST /api/notifications/subscribe` - подписка на уведомления
-  - [ ] `GET /api/notifications/preferences` - настройки пользователя
-  - [ ] `PUT /api/notifications/preferences` - обновление настроек
-  - [ ] `GET /api/notifications/history` - история уведомлений
+  - [x] `GET /api/notifications/preferences` - настройки пользователя
+  - [x] `PUT /api/notifications/preferences` - обновление настроек
+  - [x] `GET /api/notifications/history` - история уведомлений
 
 - [ ] **6.6. Notification Preferences**
-  - [ ] Email notifications on/off
+  - [x] Email notifications on/off
   - [ ] SMS notifications on/off (опционально)
   - [ ] Push notifications on/off (опционально)
   - [ ] Preferred language
@@ -453,40 +473,39 @@
   - [ ] Cron jobs или scheduled tasks
 
 - [ ] **6.10. Logging и Monitoring**
-  - [ ] Логирование всех отправленных notifications
+  - [x] Хранить результаты отправок локальной почты в email_outbox
   - [ ] Статус доставки (sent, delivered, failed, bounced)
-  - [ ] Retry для failed notifications
-  - [ ] Metrics: send rate, delivery rate, error rate
+  - [x] До трёх попыток SMTP с задержками 5 и 10 секунд
+  - [x] [Метрики SMTP](services/notification-service/README.md#метрики-почты) для администратора. Попытки, приём сервером, ошибки, исчерпанные повторы, пропущенные и ожидающие задания
 
 ---
 
 ### 7. Управление гостями (Guest Management)
-**Статус:** ❌ **ОТСУТСТВУЕТ**
-
-**Необходимо создать:** `services/guest-service`
+**Статус** — [базовый сервис](services/guest-service/README.md) на Go развёрнут отдельно в Minikube. Подключение основного Gateway, первого входа и UI остаётся в плане.
 
 #### Задачи:
 
-- [ ] **7.1. Создать Guest Service (Go или C#)**
-  - [ ] Инициализировать проект
-  - [ ] Настроить database (PostgreSQL)
-  - [ ] Models: Guest, Address, ContactInfo, Preferences
-  - [ ] Service registration в Consul
-  - [ ] Health checks
+- [x] **7.1. Создать Guest Service (Go)**
+  - [x] Инициализировать проект
+  - [x] Настроить database (PostgreSQL)
+  - [x] Модели Guest, Profile, Address и Preferences. Контактные данные входят в Guest и Profile
+  - [x] Регистрация в Consul, проверка /health и восстановление регистрации
+  - [x] Health checks
 
-- [ ] **7.2. Guest Profile API**
-  - [ ] `GET /api/guests/me` - профиль текущего пользователя
-  - [ ] `PUT /api/guests/me` - обновление профиля
-  - [ ] `POST /api/guests` - создание профиля гостя
-  - [ ] `GET /api/guests/{id}` - получение профиля (admin)
+- [x] **7.2. Guest Profile API** — [контракт](contracts/openapi/guest-service.yaml)
+  - [x] `GET /api/guests/me` - профиль текущего пользователя
+  - [x] `PUT /api/guests/me` - обновление профиля
+  - [x] `POST /api/guests` - создание профиля гостя
+  - [x] `GET /api/guests/{id}` - получение профиля (admin)
 
 - [ ] **7.3. Guest Data**
-  - [ ] First Name, Last Name
-  - [ ] Email, Phone
-  - [ ] Date of Birth
-  - [ ] Address (street, city, country, postal code)
+  - [x] First Name, Last Name
+  - [x] Email, Phone
+  - [x] Date of Birth
+  - [x] Address (street, city, country, postal code)
   - [ ] Passport/ID information
-  - [ ] Preferences (room type, floor, smoking и т.д.)
+  - [x] Предпочтения по типу номера и этажу, сохранение и сброс через API и UI
+  - [x] Шифровать email, контакты, адрес, дату рождения и предпочтения до записи в PostgreSQL
 
 - [ ] **7.4. GDPR Compliance**
   - [ ] Data export (download my data)
@@ -495,9 +514,13 @@
   - [ ] Consent management
 
 - [ ] **7.5. Integration**
+  - [x] gRPC метод [GetGuestEmail](contracts/proto/guest/v1/guest.proto) с отдельным ключом
+  - [x] Подключить чарт 0.4.0 к Argo CD и проверить Gateway с действующей Google-сессией
+  - [x] Повторить изоляцию профиля, брони, оплаты и уведомлений со вторым Google-аккаунтом
+  - [x] Создание при первом входе и редактирование в UI. Если в Google нет фамилии, гость дополняет профиль вручную
   - [ ] gRPC клиент в Booking Service
   - [ ] gRPC клиент в Payment Service
-  - [ ] Получение guest email для notifications
+  - [x] Notification Service получает email через gRPC. В Mailpit используется только синтетический адрес
 
 - [ ] **7.6. Guest History**
   - [ ] Список всех бронирований гостя
@@ -529,11 +552,12 @@
 #### Задачи:
 
 - [ ] **8.1. Добавить routing для новых сервисов**
-  - [ ] `/api/rooms/**` → Room Service
+  - [x] PoC Nginx — [маршруты каталога, бронирования и оплаты](ACCESS.md)
+  - [ ] Проверить паритет маршрутов остальных gateway
   - [ ] `/api/search` → Room Service (search)
   - [ ] `/api/bookings/**` → Booking Service (полный CRUD)
-  - [ ] `/api/notifications/**` → Notification Service
-  - [ ] `/api/guests/**` → Guest Service
+  - [x] `/api/notifications/**`, `/api/booking/notifications` и `/hubs/booking` → Notification Service в чарте 0.3.0
+  - [x] `/api/guests/**` → Guest Service
   - [ ] `/api/invoices/**` → Invoice Service (когда появится)
   - [ ] `/api/reviews/**` → Review Service (когда появится)
 
@@ -563,37 +587,24 @@
 ---
 
 ### 9. Frontend Applications
-**Статус:** ❌ **ОТСУТСТВУЕТ** (пустые submodules)
+**Статус** — [гостевой интерфейс PoC](frontend/booking-frontend) работает в Compose и Minikube.
 
 #### Задачи:
 
-- [ ] **9.1. Выбрать технологию**
-  - [ ] React / Vue / Angular / Svelte
-  - [ ] TypeScript
-  - [ ] UI Framework (Material UI, Ant Design, Tailwind и т.д.)
-  - [ ] State management (Redux, Zustand, Pinia и т.д.)
+- [x] **9.1. Выбрать технологию**
+  - [x] React, TypeScript, Vite, CSS и React Context
 
-- [ ] **9.2. Создать Booking Frontend**
-  - [ ] Проект инициализация
-  - [ ] Routing setup
-  - [ ] API client (axios, fetch)
-  - [ ] Authentication flow (OAuth + JWT)
+- [x] **9.2. Создать Booking Frontend**
+  - [x] React Router, fetch, вход через Google и JWT от auth-service
 
-- [ ] **9.3. Страницы/Компоненты**
-  - [ ] Home page с поиском
-  - [ ] Search results page (список номеров)
-  - [ ] Room details page
-  - [ ] Booking form
-  - [ ] Payment page
-  - [ ] Booking confirmation page
-  - [ ] My Bookings page (список бронирований)
-  - [ ] User Profile page
+- [x] **9.3. Страницы/Компоненты**
+  - [x] Поиск и результаты, отель и номер, форма бронирования, тестовая оплата, подтверждение, мои брони и профиль
 
 - [ ] **9.4. Payment Frontend Integration**
   - [ ] Stripe Elements integration
   - [ ] Payment form
   - [ ] 3D Secure handling
-  - [ ] Success/failure handling
+  - [x] Обработка успеха и отказа тестового PSP
 
 - [ ] **9.5. Responsive Design**
   - [ ] Mobile-first approach
@@ -621,7 +632,7 @@
 ---
 
 ### 10. Testing
-**Статус:** ❌ **МИНИМАЛЬНЫЙ**
+**Статус** — локальные тесты сервисов и сквозные проверки PoC. Нагрузочные испытания остаются в плане.
 
 #### Задачи:
 
@@ -634,16 +645,16 @@
 
 - [ ] **10.2. Integration Tests**
   - [ ] Booking flow end-to-end
-  - [x] Payment processing: happy path, idempotency, validation, PSP failure, event publication — 5 тестов (PAY-001, ожидают прогона в CI)
+  - [x] Payment processing — 22 интеграционных теста, включая идемпотентность, webhook, отказ, возврат и повторную публикацию
   - [ ] Saga state transitions
   - [ ] Database operations
   - [ ] Message bus publishing/consuming
 
 - [ ] **10.3. E2E Tests**
-  - [ ] Happy path: search → book → pay → confirm
-  - [ ] Payment failure scenario
-  - [ ] Booking timeout scenario
-  - [ ] Cancellation flow
+  - [x] Поиск → бронирование → тестовая оплата → подтверждение
+  - [x] Отказ тестовой оплаты
+  - [x] Реальный таймаут бронирования
+  - [x] Отмена до оплаты и возврат после подтверждения
   - [ ] Tools: Playwright, Cypress, Selenium
 
 - [ ] **10.4. Load Testing**
@@ -739,22 +750,25 @@
 - [docker-compose.yml](docker-compose.yml)
 - [services/consul/README.md](services/consul/README.md)
 - [services/consul/SECRETS_MANAGEMENT.md](services/consul/SECRETS_MANAGEMENT.md)
-- Kubernetes configs (частично в `kubernetes/`, `infra/`)
+- [Minikube, Helm и Argo CD](deploy/README.md), [локальный чарт](deploy/local), [манифест Argo CD](deploy/argocd/application.yaml)
 
 #### Задачи:
 
 - [ ] **12.1. Kubernetes Deployment**
-  - [ ] Создать K8s manifests для всех сервисов
-  - [ ] ConfigMaps для конфигурации
-  - [ ] Secrets для sensitive data
-  - [ ] Services и Ingress
+  - [x] Helm для шести приложений PoC, gateway и инфраструктуры Minikube
+  - [x] ConfigMaps для конфигурации
+  - [x] Secrets для локальных ключей и Google OAuth
+  - [x] Services и проброс локальных портов
+  - [x] Ручная синхронизация, выборочные обновления и откат через Argo CD
+  - [ ] Ingress для общего окружения
   - [ ] Horizontal Pod Autoscaling
 
 - [ ] **12.2. CI/CD Pipeline**
-  - [ ] GitHub Actions / GitLab CI / Jenkins
-  - [ ] Build stage (compile, test)
+  - [x] Подготовлен [workflow GitHub Actions](.github/workflows/ci.yml) со сборкой и тестами
+  - [ ] Проверить выполнение всех заданий на GitHub
   - [ ] Security scan stage
-  - [ ] Docker image build и push
+  - [x] Сборка шести Docker-образов в Minikube
+  - [ ] Публикация образов в реестр для общего окружения
   - [ ] Deploy to staging
   - [ ] Deploy to production (manual approval)
 
@@ -846,12 +860,12 @@
 1. ✅ Authentication Service (ГОТОВО)
 2. ✅ Room Service (ГОТОВО: CRUD, search, availability, gRPC, Consul)
 3. ✅ Pricing Service (ГОТОВО: расчёт цен, стратегии, gRPC)
-4. 🔧 Завершить Booking Service (confirm/cancel готовы; осталось: list, validation, интеграция с Room)
-5. ⚠️ Завершить Payment Service — **PAY-001 done**, middleware refactor сделан; осталось: PAY-002 (webhook HMAC), PAY-003 (status enum), дальнейшее выравнивание application-layer orchestration
-6. 🔧 Notification Service (email only; репозиторий — заглушка)
+4. ✅ Бронирование, список, валидация, интеграция с Room и проверка владельца в PoC
+5. ⚠️ Завершить Payment Service — **PAY-001 done**, middleware refactor сделан; осталось: PAY-002 (проверка протокола реального PSP), PAY-003 (status enum), дальнейшее выравнивание application-layer orchestration
+6. ✅ Отдельный Notification Service и тестовая почта переключены через Argo CD, чарт 0.3.0.
 7. 🔧 Guest Service (базовый профиль)
-8. 🔧 Frontend (директории есть, приложений нет — начать Phase 0)
-9. ⚠️ Integration testing — Payment Service: 24 unit + 5 integration тестов (PAY-001)
+8. ✅ Frontend PoC с Google Sign in, поиском, бронированием, тестовой оплатой и профилем
+9. ✅ Локально прошли 24 модульных и 22 интеграционных теста payment. В [прогоне bookings](deploy/scripts/test-bookings.ps1) прошли все 88 тестов и 3 архитектурные проверки. Событие таймаута отправлено в изолированный RabbitMQ.
 
 **ETA:** 3-5 недель (с учётом готовых Room/Pricing)
 
@@ -930,25 +944,83 @@
 
 ## Следующие шаги
 
-1. ✅ Создан roadmap документ
-2. ✅ Room Service и Pricing Service реализованы
-3. ✅ PAY-001: Payment Intent — убраны hardcoded значения, добавлена конфигурация, idempotency, валидация, тесты
-4. 🔧 Добавить в API Gateway маршруты `/api/rooms/**`, `/api/bookings/**`, `/api/pricing/**`
-5. 🔧 Реализовать confirm/cancel в Booking Service (снять заглушки)
-6. 🔧 Завершить Payment Service: PAY-002 (webhook HMAC security), quote/refund TODOs
-7. 🔧 Notification Service и Guest Service (создать с нуля)
-8. 🔧 Frontend: инициализировать монорепо (Phase 0 FRONTEND_ROADMAP)
-9. 🔧 Integration testing — прогнать Payment integration tests в полном окружении
+Текущий порядок работ указан в разделе «Этапы PoC». Остальные разделы описывают долгосрочные задачи, включая альтернативные gateway и production-интеграции.
 
----
+### Проверки 13 декабря 2026
 
-## Примечания
+- [x] Реальный Compose, два тестовых JWT. Проверены чужой список и отдельная бронь, запрет отмены и чтения платёжного намерения. SignalR проверен через negotiate и WebSocket.
+- [x] [Сценарий API](scripts/lifecycle-check.cjs) — два одновременных запроса на номер, один 202 и один 409, отмена, отказ оплаты, подтверждение. После отказа обнаружена ошибка компенсации. После исправления повторный прогон в Compose подтвердил снятие заданий Hangfire при отмене и отказе оплаты. Проверены публичный поиск в UI и раскрытие вариантов. Поиск и форма используют активные тарифы pricing, для отсутствующих тарифов показаны тестовые ставки. Сервер сверяет базовый тариф и валюту до создания hold.
+- [x] Hangfire в Compose — через 15 минут номер доступен, на следующем опросе через 3 с статус Expired. Через 16 минут оплаченная бронь Confirmed и номер занят. При перезапуске шлюза опрос возобновлён с исходными ID.
+- [x] Запоздалые таймауты отменённых и неуспешных броней покрыты тестами.
+- [x] Google Sign in через UI, callback и загрузка My bookings.
+- [x] Через UI подтверждена тестовая бронь P01 на 17–19 марта 2027, 200 EUR.
+### 14 декабря 2026
 
-- Документ актуален на: **2026-05-03** (обновлён после booking confirm/cancel и middleware refactor)
-- Обновлять после завершения каждой задачи
-- Приоритеты могут меняться
-- Время оценки приблизительное
+- [x] Подмена цены на 0,01 EUR отклонена с 409, номер остался свободен. Динамические правила и расчёт по датам остаются отдельной задачей.
+- [x] Разобраны 15 сообщений booking-state_error. Пять CreateBooking с неверным статусом, пять PaymentAuthorized до создания саги и одно после подтверждения, одна отмена без причины, один сбой возврата и два старых таймаута. Сообщения сохранены, массовый повтор не выполнялся.
+- [x] Ранние PaymentAuthorized и PaymentFailed повторно доставляются через Hangfire с задержками 1, 3, 10 и 30 секунд, затем направляются в очередь ошибок. Оба сценария проверены тестами.
+- [ ] Сверить старые события Compose с состоянием броней и платежей перед выборочным повтором. Очереди Compose и Minikube независимы.
+- [x] Minikube hotel-booking, Helm revision 3, образы dec14, 7 PVC Bound. На 5174 UI, отели и тарифы 200, брони без JWT 401. Argo CD установлен, UI на 8444.
+- [x] Helm revision 4 — подключён booking-google-oauth только к auth-service. Проверены client_id и callback на 5174, вход в Argo CD и обе панели Hangfire.
+- [x] Пользователь подтвердил успешный вход Google в Kubernetes.
+- [x] Chart подготовлен в отдельной локальной ветке codex/local-gitops, коммит 2201986. С тегом dec14 совпадает с Helm revision 4 и живым кластером.
+- [x] Argo CD — опубликована ветка codex/local-gitops, ревизия 2201986. Первая ручная синхронизация без prune прошла успешно. Synced, Healthy, 41 ресурс, 7 PVC Bound.
 
----
+### 19 декабря 2026
 
-**Готовы начать? Выберите первую задачу из Фазы 1!** 🚀
+- [x] [Локальный релиз](deploy/scripts/release-local.ps1) собирает образы в Minikube и запускает ручную синхронизацию Argo CD без prune. Проверены выборочная сборка frontend, повторное использование готового набора и возврат по ID истории.
+- [x] Проверен автоматический откат между версиями образов на одном коммите чарта 2201986. Запись 9 — poc-20261219-120700, запись 10 — dec14, Synced и Healthy. Совпали исходные ID шести образов и UID семи PVC. UI, отели и тарифы вернули 200. Без JWT брони, SignalR negotiate и payment intent вернули 401.
+- [x] [Проверки доступа](deploy/scripts/check-access.ps1) на 5174. Проверены client_id, callback и cookie state, отклонён неверный state. Без JWT неподписанный webhook вернул 401, подписанный пустой объект дошёл до проверки полей и вернул 400. Платёж не создавался.
+- [x] Обновлены [smoke-k8s.ps1](deploy/scripts/smoke-k8s.ps1) и [lifecycle-check.cjs](scripts/lifecycle-check.cjs) для 5174, JWT и тарифов. Формирование запроса для активного и резервного тарифа проверено на тестовых данных.
+- [x] Два гостя в Kubernetes. Второй профиль подтвердил отказы для чужих списка, брони, платежа и отмены (403, 404, 403, 404). Обе сессии прошли SignalR negotiate. Анонимный запрос получил 401.
+- [x] Полный прогон до обновления payment и bookings. Две заявки на одни даты дали один успех и один 409. Отказ и отмена освободили номера. UI зафиксировал Expired и свободный номер через 901 секунду. На 16-й минуте оплаченная бронь осталась Confirmed без срока освобождения. Проверено также через PostgreSQL и API.
+- [x] После обновления payment, bookings и UI прошёл Quick payment check. Одинаковые результаты принимаются повторно, конфликтующие отклоняются, отмена до оплаты закрывает тестовый intent, после подтверждения выполняется тестовый возврат. Все три номера освобождены. В Argo CD запись 19 Synced и Healthy. С Google-сессией проверено полное соединение SignalR через Long Polling. WebSocket не проверялся.
+- [x] [Сверка трёх БД](deploy/scripts/audit-reservations.ps1) после двух новых прогонов охватила 23 брони. У 14 статусы совпадают. У 9 старых тестовых payment_intents остался created. По данным резерва и журнала ожидаются 4 succeeded, 2 failed и 3 cancelled. Данные оставлены без изменений.
+- [x] Три сообщения booking-state_error от 17 ноября относятся к двум броням. Для Cancelled задержался таймаут. Для Failed задержался таймаут и произошла ошибка возврата при несостоявшейся оплате. Обе брони без резерва и успешной оплаты. Сообщения сохранены, повтор не требуется.
+- [x] В Minikube на записях Argo CD 21 и 22 выполнен Quick payment check. В обоих случаях одновременная оплата и отмена дали Cancelled, refunded и свободный номер. Проверены SignalR Long Polling и WebSocket с Google-сессией, отсутствие и неверный JWT при WebSocket Upgrade дали 401. Итоговое состояние Synced, Healthy, готовы 16 из 16 развёртываний, сохранены семь PVC.
+- [x] PostgreSQL и MongoDB для локальных тестов изолированы. Локально прошли сборка, vet, тесты и архитектурные проверки Go, пять архитектурных тестов .NET, сборка pricing, frontend lint и аудит, Helm, actionlint, Buf lint и build. Для сохранения имени ответа v1 GetOccupancyReply оставлено исключение правила RPC_RESPONSE_STANDARD_NAME на одном методе.
+- [x] Собраны все шесть образов в Minikube. В Argo CD проверены смена ревизии чарта, откат и восстановление (4168568 → 2201986 → 4168568, записи 13–15). Семь PVC сохранили UID. С чартом 0.2.0 отдельно обновлён pricing-service, остальные поды остались прежними.
+- [x] После обновления React Router, Vite и ESLint npm audit показал 0 замечаний вместо 26. Проверены lint и сборка. В pricing-service обновлён Microsoft.OpenApi до 2.13.1, аудит с транзитивными зависимостями прошёл.
+- [x] В локальном файле CI добавлены проверки frontend, Helm, тестовая MongoDB и сборка шести образов без публикации. Проверены actionlint и test-chart.ps1.
+- [x] В изолированном Docker-контуре с PostgreSQL, MongoDB, RabbitMQ и room-service проверен [SIGKILL после HTTP-вызова](deploy/scripts/test-inventory-recovery.ps1). Исходную бронь и запись журнала создаёт тест. После перезапуска получены Confirmed с одним постоянным резервом и Cancelled без резерва. Отдельные тесты с двумя номерами проверили обрыв сессии PostgreSQL, включая Failed, Expired и отмену при потере одного из резервов.
+- [x] На релизах Argo CD 23 и 24 пройден Quick payment check с Google и SignalR. В обоих случаях гонка оплаты и отмены завершилась возвратом и освобождением номера. Итоговый bookings-service `recover-1219-12`, готовы 16 из 16 развёртываний, сохранены семь PVC. Все восемь новых броней согласованы. Всего 22 OK и 9 Legacy. В журнале восстановления, outbox и booking-state по нулю записей. В booking-state_error по-прежнему три старых сообщения. Реальный таймаут на этих двух релизах повторно не измерялся.
+- [x] В локальный workflow добавлены тесты с одноразовыми PostgreSQL, MongoDB и RabbitMQ. После сборки образов предусмотрен отдельный прогон четырёх аварийных остановок с проверкой одного уведомления на каждый переход. Оба скрипта выполнены локально.
+- [x] Релиз Argo CD 25, образы bookings-service и booking-frontend `inbox-1219-13`. Проверены история, переход из уведомления к брони и сохранение отметки после перезагрузки. В Minikube для неоплаченной брони статус Expired и уведомление записаны через 900,97 с. Платёж закрыт, номер освобождён. Для восьми новых броней создано девять уведомлений, включая подтверждение и последующую отмену одной брони. При сверке нет пропусков и неверных получателей. 30 броней согласованы, девять прежних тестовых платежей оставлены без изменений.
+- [x] Полный UI-прогон релиза 25 с Google завершился успешно в 21:22:03. SignalR и история уведомлений подтверждены для Confirmed, Failed, Cancelled и Expired. UI увидел освобождение номера через 904 с. Через 16 минут оплаченная тестовая бронь на 25–27 июля 2027 года осталась Confirmed, номер недоступен. В room-service сохранился только её постоянный резерв из двух контрольных броней.
+- [ ] Запустить обновлённый CI на GitHub после публикации workflow и исходников. В публичную ветку отправлены только изменения чарта.
+
+### 19 декабря 2026 — выделение notification-service
+
+- [x] Удалены старые контроллер истории, хаб и обработчик LISTEN из исходников bookings-service. Прежняя таблица сохранена как источник импорта и для отката.
+- [x] 12 тестов уведомлений, 83 теста бронирований и 3 архитектурных теста прошли без пропусков. В Docker проверены четыре аварийные остановки при выключенном потребителе и четыре доставки после восстановления SMTP.
+- [x] Оба образа `notify-1219-03` загружены в Minikube. Отдельно запущены notification-service, notification-db и Mailpit. Импорт повторён, совпали все девять уведомлений, три отметки прочтения. Почтовых заданий по старым броням нет.
+- [x] Новый Gateway проверен на отдельном временном развёртывании. Анонимные запросы к истории, настройкам и SignalR отклонены. Готовы 19 развёртываний, восемь PVC Bound. Основной релиз Argo CD 25 пока управляет исходными 16 развёртываниями.
+- [x] В ветке codex/local-gitops опубликованы только семь файлов [чарта 0.3.0](https://github.com/vshengur/bookings.hotel-booking-system/commit/e6d93651c27bb71508227de2eacc6d220cef04bf). Релиз 26 Argo CD Synced и Healthy. В [application.yaml](deploy/argocd/application.yaml) закреплены тот же SHA и теги двух сервисов notify-1219-03. Проверены семь образов и неизменность восьми PVC, все 19 развёртываний под управлением Argo CD.
+- [x] Дважды сверены девять прежних уведомлений и три отметки прочтения без ретроспективных писем. Основной Gateway закрыл анонимный доступ к истории, настройкам и SignalR. Подписанный webhook без JWT дошёл до проверки данных.
+- [x] [HTTP-тесты](services/notification-service/tests/NotificationHttpTests.cs) с тестовыми ответами auth-service проверяют совместимость маршрутов, настройки, истечение сессии, изоляцию уведомлений и доставку через два WebSocket-соединения с реальной PostgreSQL.
+- [x] [Полный прогон релиза 26](.tasks/NOTIFY-001_email-notifications/test-report.md) завершился в 22:52:23. Прошли 106 тестов, UI и API с действующей Google-сессией, оба транспорта SignalR. Уведомление Expired записано через 902 с, UI подтвердил освобождение через 906 с. Через 16 минут после подтверждения оплаченная бронь на 1–3 марта 2027 года сохранила постоянный резерв.
+- [x] Сверены обе БД и Mailpit. Девять уникальных писем по четырём броням доставлены за время до 4,44 с. В истории 13 уведомлений без пропусков. Аудит показал 34 OK и девять прежних Legacy.
+- [ ] Повторить Check isolation во втором Google-профиле на релизе 26. Проверить запрет операций с чужой бронью и отсутствие чужого уведомления в истории. Автотест с двумя WebSocket-клиентами прошёл.
+
+### 20 декабря 2026 — подтверждение PMS и профиль гостя
+
+- [x] Релизы 27 и 28 через Argo CD. Сначала обновлён обработчик уведомлений, затем bookings-service. Оба образа `notify-1220-01`. Сохранены восемь PVC. После четырёх принудительных остановок в Docker все письма доставлены после восстановления SMTP. Исходный номер PMS есть только в подтверждении.
+- [x] 110 тестов .NET без пропусков. Короткий сценарий с активной Google-сессией и SignalR на 21–23 мая 2027 года прошёл. Гонка оплаты и отмены завершилась возвратом. Все четыре номера освобождены. Получено 10 уникальных писем за время до 5,2 с. В истории 18 уведомлений без пропусков, 38 согласованных броней и 9 прежних Legacy. Таймаут измерялся в релизе 26.
+- [x] [Проверен Guest Service](.tasks/GUEST-001_basic-guest-service/test-report.md) и временный Gateway в Minikube. Девятый PVC принадлежит guest-db. Основной Gateway остаётся на чарте 0.3.0.
+
+### 20 декабря 2026 — профиль в UI и проверка адреса по gRPC
+
+- [x] На изолированном стенде с двумя тестовыми сессиями и PostgreSQL проверены автоматическое создание профиля, ручное заполнение фамилии, сохранение, отмена изменений и повторный вход. В шапке и при оформлении брони используется сохранённое имя.
+- [x] В Docker проверена связь .NET и Go по gRPC после недоступности Guest Service. Два задания нашли профиль, два получили NotFound. При повторе SMTP все четыре письма дошли до Mailpit. Email из профиля в письмах отсутствует.
+- [x] В Minikube загружены образы booking-frontend и notification-service с тегом `profile-1220-02`. Для перехода на чарт 0.4.0 подготовлен [скрипт обновления](deploy/README.md#guest-service). Релиз 28 остаётся на чарте 0.3.0.
+- [x] Релиз 29 перешёл на [внутренний Helm-репозиторий](deploy/scripts/stage-local-chart.ps1) без публикации в GitHub. Все девять PVC сохранили UID. Релиз 30 добавил регистрацию Guest Service в Consul. Проверка адреса и состояния пода прошла.
+- [x] Релиз 31 Synced и Healthy. Через Google-сессию проверены 100 последовательных чтений собственного профиля, p95 составил 9,8 мс. Оба коротких UI-прогона на релизах 29 и 31 завершились возвратом и освобождением номеров. Для каждого прогона подтверждены 10 уникальных писем и поиск профиля по gRPC. Всего 46 согласованных броней, девять Legacy, 28 уведомлений без пропусков. [Отчёт](.tasks/GUEST-001_basic-guest-service/test-report.md).
+- [x] Пользователь подтвердил **Check isolation** во второй Google-сессии на релизе 31. Проверены чужой профиль (403), список броней (403), чтение (404), оплата (403), отмена (404) и отсутствие чужого уведомления в истории.
+- [x] Полный прогон релиза 31 на 31 мая – 2 июня 2027 года. Дедлайн номера 13 через 900,003 с, событие Expired через 901,047 с, UI зафиксировал освобождение через 903 с. Через 16 минут у номера 28 остался постоянный резерв. Все девять писем проверены с поиском профиля. [Сверка баз](deploy/scripts/test-lifecycle-state.ps1) выполнена до и после таймаута. Для времени подтверждения использовано событие из истории, так как старый сервис не заполнял confirmed_at_utc.
+- [x] Релиз 32 Synced и Healthy. В bookings-service `confirm-1220-05` исправлена запись времени подтверждения. 110 тестов .NET, два полных прогона восстановления после четырёх аварийных остановок и короткий UI-прогон прошли. У подтверждённой и отменённой брони сохранены обе даты. Проверены десять писем с максимальной задержкой 3,43 с. Всего 54 согласованные брони, 9 Legacy, 37 уведомлений без пропусков, 58 писем, нет ожидающих переходов и писем. Исторические даты не заполнялись. Для возврата к релизам 28 и 29 проверен серверный dry-run без переключения.
+- [x] Релиз 33 перевёл два профиля на зашифрованное хранение. Все девять PVC сохранили UID. Подтверждены отказ отката к релизу 32 и успешная предварительная проверка возврата с 34 на 33.
+- [x] Релиз 34 добавил выбор типа номера и этажа. В Google-сессии p95 для 100 чтений составил 8,1 мс. В коротком UI-прогоне освобождены все четыре номера. Проверены SignalR, gRPC и 10 писем. Аудит показал 58 согласованных броней, 9 Legacy, 42 уведомления без пропусков, 68 писем и ноль ожидающих операций. [Отчёт](.tasks/GUEST-001_basic-guest-service/test-report.md).
+- [x] Восстановить дамп временной БД профилей и проверить открытие только с исходным ключом.
+- [ ] Проверить защиту диска Docker, исторических копий и WAL, а также отдельное резервирование ключа Minikube. Проверка BitLocker требует административных прав.
+
+Открытые задачи после PoC включают выбор PSP, quote/refund и внешнюю почту.

@@ -3,8 +3,9 @@
 Single source of truth for everything that crosses a service boundary. If two services
 need to agree on a shape, it lives here — not duplicated in each service's own source.
 
-- `proto/` — shared gRPC contracts (buf-managed). `auth.proto`, `payment.proto`,
-  `availability.proto`. Service-internal gRPC (e.g. room-service's own `proto/room.proto`,
+- `proto/` — shared gRPC contracts managed by Buf. Import `auth/v1/auth.proto`,
+  `payment/v1/payment.proto`, `guest/v1/guest.proto` and `availability/v1/availability.proto` relative to this root.
+  Service-internal gRPC (e.g. room-service's own `proto/room.proto`,
   pricing-service's `Protos/pricing.proto`) stays local — it isn't consumed cross-service,
   so centralizing it would just add indirection.
 - `events/asyncapi.yaml` — RabbitMQ/MassTransit message contracts (bookings-service ↔
