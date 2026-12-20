@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   GatewayError, cancelBooking, checkGuestSession, checkRoomAvailability, createBooking, createPaymentIntent,
   getActiveRoomPrices, getBooking, getBookingHistory, getMyBookings, searchRooms, simulatePaymentSuccess,
-  getBookingNotices, markNoticeRead, lookupGuest, guestProfile, type BookingNotice,
+  getBookingNotices, markNoticeRead, lookupGuest, guestProfile, guestArchive, type BookingNotice,
 } from '../api/gateway';
 import { useProfile } from '../useProfile';
 import { nightlyRate } from '../useNightlyRate';
@@ -85,6 +85,28 @@ export default function LocalCheck() {
       }
     } finally {
       measurement.current = null;
+      setStarted(false);
+    }
+  }
+
+  async function checkExport() {
+    setStarted(true);
+    const controller = new AbortController();
+    try {
+      const id = await checkGuestSession();
+      const [{ data }, history, recent] = await Promise.all([
+        guestArchive(id, controller.signal), getBookingHistory(id), getBookingNotices(),
+      ]);
+      const ids = new Set(data.bookings.map(b => b.id));
+      if (data.profile?.id !== id || ids.size !== history.summary.totalBookings || data.bookings.length !== ids.size ||
+          history.bookings.some(b => !ids.has(b.id)) || data.payments.some(p => !ids.has(p.bookingId)) ||
+          recent.some(n => !data.notifications.some(item => item.id === n.id))) {
+        throw new Error();
+      }
+      log(`PASS · Export verified · ${ids.size} bookings · ${data.payments.length} payments · ${data.notifications.length} notifications`);
+    } catch {
+      log('FAIL · Could not verify the export');
+    } finally {
       setStarted(false);
     }
   }
@@ -281,6 +303,8 @@ export default function LocalCheck() {
     }}>Quick payment check</button> Creates four test bookings, races payment against cancellation and releases all rooms. Skips the timeout.</p>}
     {!location.hash && <p><button type="button" disabled={started || profileState !== 'ready'} onClick={() => void measureProfile()}>
       Check profile latency</button> Reads your profile 100 times through the Gateway. Creates no bookings.</p>}
+    {!location.hash && <p><button type="button" disabled={started || profileState !== 'ready'} onClick={() => void checkExport()}>
+      Check export</button> Verifies personal data in memory without saving a file.</p>}
     {share && <p>Open this link in the second profile <code style={{overflowWrap: 'anywhere'}}>{share}</code>
       <button type="button" onClick={() => void navigator.clipboard.writeText(share)}>Copy link</button></p>}
     <ol aria-live="polite">{messages.map((line, i) => <li key={i}>{line}</li>)}</ol>

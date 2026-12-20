@@ -60,6 +60,36 @@ export async function guestProfile(owner: string, method: 'GET' | 'POST' | 'PUT'
   return result;
 }
 
+interface GuestArchive {
+  version: number;
+  account: { id: string };
+  profile: GuestProfile | null;
+  bookings: { id: string }[];
+  payments: { bookingId: string }[];
+  notifications: { id: string }[];
+  emailEnabled: boolean;
+}
+
+export async function guestArchive(owner: string, signal: AbortSignal) {
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  const response = await fetch(`${BASE}/api/guests/me/export`, {
+    headers: authHeaders(), signal, cache: 'no-store', redirect: 'error',
+  });
+  if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json') ||
+      !response.headers.get('Cache-Control')?.includes('no-store')) {
+    throw new Error('Export unavailable');
+  }
+  // Keep the original JSON bytes so decimal amounts and long IDs are not rounded.
+  const file = await response.blob();
+  const data: GuestArchive = JSON.parse(await file.text());
+  if (signal.aborted || getUserInfo()?.sub !== owner || data.version !== 1 || data.account.id !== owner ||
+      (data.profile !== null && data.profile.id !== owner) || typeof data.emailEnabled !== 'boolean' ||
+      !Array.isArray(data.bookings) || !Array.isArray(data.notifications) || !Array.isArray(data.payments)) {
+    throw new Error('Unexpected export');
+  }
+  return { file, data };
+}
+
 export interface BookingNotice {
   id: string;
   bookingId: string;

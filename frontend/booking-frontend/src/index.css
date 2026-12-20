@@ -315,6 +315,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ── My Bookings list ────────────────────────────────────────────────────── */
 
+.guest-download { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; background: white; border-radius: 12px; padding: 1.25rem; margin: 1.5rem 0; }
+.guest-download > div { flex: 1 1 20rem; }
+.guest-download h2 { margin: 0; font-size: 1.1rem; }
+.guest-download p, .guest-download [role="status"] { margin: .4rem 0 0; font-size: .92rem; color: #465a71; }
+.guest-download button { padding: .75rem 1rem; border: 1px solid currentColor; border-radius: 8px; font: inherit; color: #194baf; background: white; cursor: pointer; }
 .history-summary {
   display: grid;
   grid-template-columns: repeat(3, 1fr) repeat(2, minmax(9rem, 1.4fr));

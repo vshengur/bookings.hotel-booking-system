@@ -1,6 +1,7 @@
 import { useAuth } from '../useAuth';
 import { useProfile } from '../useProfile';
 import GuestEditor from '../components/GuestEditor';
+import GuestDownload from '../components/GuestDownload';
 import BookingHistory from '../components/BookingHistory';
 
 export default function ProfilePage() {
@@ -26,6 +27,7 @@ export default function ProfilePage() {
         <button className="nav-btn-outline profile-logout" onClick={logout}>Sign out</button>
       </div>
       <GuestEditor />
+      {user && <GuestDownload key={user.sub} owner={user.sub} />}
       <h2>My bookings</h2>
       <BookingHistory />
     </div>
