@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hotel-booking-local
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # Run deploy/scripts/stage-local-chart.ps1 before creating this Application.
+    repoURL: http://booking-chart-0-5-0.argocd.svc.cluster.local
+    targetRevision: "0.5.0"
+    chart: hotel-booking-local
+    helm:
+      releaseName: hotel-booking
+      parameters:
+        - name: imageTag
+          value: full-1219-02
+        - name: imageTags.pricing-service
+          value: pricing-1219-03
+          forceString: true
+        - name: imageTags.payment-service
+          value: ci-1219-09
+          forceString: true
+        - name: imageTags.room-service
+          value: ci-1219-09
+          forceString: true
+        - name: imageTags.notification-service
+          value: profile-1220-02
+          forceString: true
+        - name: imageTags.bookings-service
+          value: confirm-1220-05
+          forceString: true
+        - name: imageTags.guest-service
+          value: private-1220-07
+          forceString: true
+        - name: imageTags.booking-frontend
+          value: private-1220-06
+          forceString: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hotel-booking-local
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

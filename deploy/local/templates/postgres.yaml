@@ -1,0 +1,62 @@
+{{- range $name, $db := dict "auth-db" "authdb" "room-db" "room_service_db" "pricing-db" "pricing_db" "payment-db" "payment" "bookings-db" "booking" "notification-db" "notifications" "guest-db" "guests" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ $.Values.storageSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: { app: {{ $name }} }
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: {{ $name }} }
+  template:
+    metadata:
+      labels: { app: {{ $name }} }
+    spec:
+      containers:
+        - name: postgres
+          image: {{ $.Values.postgresImage }}
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: {{ $db | quote }} }
+            - { name: POSTGRES_USER, value: postgres }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ if eq $name "guest-db" }}guest-internal-access{{ else }}{{ $.Values.secretName }}{{ end }}, key: postgres-password }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U postgres -d {{ $db }}"] }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            {{- if eq $name "room-db" }}
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: {{ $name }}-data }
+        {{- if eq $name "room-db" }}
+        - name: init
+          configMap: { name: room-db-init }
+        {{- end }}
+{{- end }}

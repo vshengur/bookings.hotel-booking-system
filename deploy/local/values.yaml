@@ -1,0 +1,15 @@
+imageTag: local
+# Optional overrides for individual services in a single-node cluster.
+imageTags: {}
+# Disable only when staging the older notification release before guest-service exists.
+guestLookup: true
+imagePullPolicy: Never
+secretName: booking-local-secrets
+storageSize: 1Gi
+postgresImage: postgres:16-alpine
+rabbitmqImage: rabbitmq:4.1-management
+mongoImage: mongo:6
+consulImage: hashicorp/consul:1.21
+seqImage: datalust/seq:2024
+gatewayImage: nginx:1.27-alpine
+mailpitImage: axllent/mailpit:v1.27.8

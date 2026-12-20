@@ -1,0 +1,46 @@
+#requires -Version 7.4
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$chart = Join-Path $PSScriptRoot '../local'
+& "$PSScriptRoot/check-assets.ps1"
+foreach ($file in Get-ChildItem $PSScriptRoot -Filter '*.ps1') {
+    $errors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+    if ($errors) { throw "$($file.Name) $errors" }
+}
+helm lint $chart
+$render = @('template','hotel-booking',$chart,'--namespace','hotel-booking-local','--set-string','imageTag=baseline')
+$base = (helm @render) -join "`n"
+$storage = @($base -split '(?m)^---\s*\n' | Where-Object { $_ -match 'guest-profile-storage' })
+if ($storage.Count -ne 1 -or $storage[0] -notmatch '(?m)^  name: guest-service$' -or
+    $storage[0] -notmatch 'key: GUEST_PROFILE_KEY' -or $storage[0] -notmatch 'type: Recreate') {
+    throw 'Only the guest-service Deployment should receive the profile encryption key.'
+}
+$keyConsumers = @($base -split '(?m)^---\s*\n' | Where-Object { $_ -match 'key: GUEST_SERVICE_KEY' })
+if ($keyConsumers.Count -ne 2 -or !($keyConsumers -match '(?m)^  name: notification-service$') -or
+    !($keyConsumers -match '(?m)^  name: guest-service$')) {
+    throw 'Only guest-service and notification-service should have the guest lookup key.'
+}
+$legacyStage = (helm @render --set guestLookup=false) -join "`n"
+if ([regex]::Matches($legacyStage,'key: GUEST_SERVICE_KEY').Count -ne 1) {
+    throw 'Staging the older notification service must not require the guest key.'
+}
+$images = [regex]::Matches($base, 'image: "hotel-booking/([a-z-]+):baseline"')
+if ($images.Count -ne 8 -or [regex]::Matches($base, '(?m)^kind: PersistentVolumeClaim$').Count -ne 9) {
+    throw 'Expected eight applications and nine persistent volume claims.'
+}
+foreach ($match in $images) {
+    $service = $match.Groups[1].Value
+    $candidate = (helm @render --set-string "imageTags.$service=candidate") -join "`n"
+    $expected = $base.Replace("hotel-booking/${service}:baseline", "hotel-booking/${service}:candidate")
+    if ($candidate -cne $expected) { throw "Unexpected manifest difference for $service." }
+}
+foreach ($invalid in 'imageTags.unknown=build','imageTags.auth-service=bad/tag','imageTags.room-service=') {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $diagnostic = helm @render --set-string $invalid 2>&1
+    $PSNativeCommandUseErrorActionPreference = $true
+    if (!$LASTEXITCODE -or "$diagnostic" -notmatch 'Unknown service in imageTags|Invalid image tag') {
+        throw "Expected chart validation error for $invalid."
+    }
+}
+Write-Host 'PASS isolated image overrides, invalid inputs and PowerShell syntax.'
