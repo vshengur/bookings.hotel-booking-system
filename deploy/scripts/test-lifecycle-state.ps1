@@ -15,7 +15,7 @@ function Read-ScenarioRows($Service, $Database, $Query) {
         ForEach-Object { $_ | ConvertFrom-Json }
 }
 $bookings = @(Read-ScenarioRows bookings-db booking @"
-select b.id, b.status, b.guest_id, b.check_in_date arrival, b.check_out_date departure,
+select b.id, b.status, b.hold_minutes * 60 ttl, b.guest_id, b.check_in_date arrival, b.check_out_date departure,
        extract(epoch from b.created_at_utc) created, extract(epoch from now()-b.created_at_utc) age,
        extract(epoch from now()-b.confirmed_at_utc) paid_age, count(i.room_id) items, min(i.room_id) room
 from bookings b left join booking_line_items i on b.id=i.booking_id
@@ -63,7 +63,7 @@ foreach ($booking in $bookings) {
     }
     if ($booking.status -eq 'AwaitingPayment') {
         $ttl = $rows[0].deadline - $booking.created
-        if ($booking.age -ge 900 -or [math]::Abs($ttl - 900) -gt 1) { throw "Unexpected hold TTL or age." }
+        if ($booking.age -ge $booking.ttl -or [math]::Abs($ttl - $booking.ttl) -gt 0.001) { throw "Unexpected hold TTL or age." }
         Write-Host "Temporary reservation TTL $([math]::Round($ttl,3)) s."
     } else {
         if ($null -ne $rows[0].deadline) { throw 'Confirmed reservation still has a deadline.' }
@@ -79,7 +79,7 @@ where booking_id='$([guid]$booking.id)' and status='Confirmed'
             $age = $confirmation[0].age
         }
         if ($null -eq $age -or $age -lt 0 -or $age -gt ($booking.age + 10)) { throw 'Missing or invalid confirmation timestamp.' }
-        if (!$held -and $age -lt 960) { throw 'Run Completed after 16 minutes from confirmation.' }
+        if (!$held -and $age -lt ($booking.ttl + 60)) { throw 'Wait one payment window plus a minute after confirmation.' }
     }
 }
 if (!$held) {
@@ -88,7 +88,7 @@ if (!$held) {
 select extract(epoch from created_at) occurred from booking_notifications
 where booking_id='$([guid]$expired.id)' and status='Expired'
 "@)
-    if ($event.Count -ne 1 -or $event[0].occurred - $expired.created -lt 900) {
+    if ($event.Count -ne 1 -or $event[0].occurred - $expired.created -lt $expired.ttl) {
         throw 'Missing, duplicate or premature expiry notification.'
     }
     Write-Host "Expiry notification after $([math]::Round(($event[0].occurred - $expired.created),3)) s."

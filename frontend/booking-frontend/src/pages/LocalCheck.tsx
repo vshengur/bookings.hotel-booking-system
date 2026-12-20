@@ -160,7 +160,12 @@ export default function LocalCheck() {
       if (!hold?.paymentExpiresAt) throw new Error('Missing payment deadline');
       setShare(location.origin + '/poc-check#' + guestId + '/' + unpaid.bookingId);
     }
-    await reserve(paid);
+    const paidHold = await reserve(paid);
+    const duration = Date.parse(paidHold.paymentExpiresAt ?? '') - Date.parse(paidHold.createdAt);
+    if (!Number.isFinite(duration) || duration < 60000 || duration > 86400000 || duration % 60000) {
+      throw new Error('Invalid payment window');
+    }
+    log('Payment window · ' + duration / 60000 + ' min');
     await pay(paid, true);
     async function checkContact() {
       const [details, intent] = await Promise.all([getBooking(paid.bookingId, true), createPaymentIntent(paid.bookingId, true)]);
@@ -172,7 +177,7 @@ export default function LocalCheck() {
     const confirmation = await requireNotice(paid.bookingId, 'Confirmed');
     await markNoticeRead(confirmation.id);
     if (!(await getBookingNotices()).find(n => n.id === confirmation.id)?.readAt) throw new Error('Read receipt missing');
-    const verifyPaidAt = Date.now() + 16 * 60000;
+    const verifyPaidAt = Date.now() + duration + 60000;
     log('Payment confirmed and room unavailable');
     await reserve(failed);
     await pay(failed, false);
@@ -226,15 +231,17 @@ export default function LocalCheck() {
       return;
     }
     await checkContact();
-    log('Waiting for expiry · ' + new Date(hold.paymentExpiresAt).toLocaleTimeString());
+    const deadline = Date.parse(hold.paymentExpiresAt);
+    if (!Number.isFinite(deadline)) throw new Error('Invalid payment deadline');
+    log('Waiting for expiry · ' + new Date(deadline).toLocaleTimeString());
     while (true) {
       const { status } = await getBooking(unpaid.bookingId);
       if (status === 'Expired') break;
-      if (status !== 'AwaitingPayment' || Date.now() - begin > 17 * 60000) throw new Error('Unexpected hold status ' + status);
-      if (Date.now() - begin < 895000) await availability(unpaid, false);
+      if (status !== 'AwaitingPayment' || Date.now() > deadline + 120000) throw new Error('Unexpected hold status ' + status);
+      if (Date.now() < deadline - 5000) await availability(unpaid, false);
       await sleep(5000);
     }
-    if (Date.now() - begin < 900000) throw new Error('Premature expiry');
+    if (Date.now() < deadline) throw new Error('Premature expiry');
     await availability(unpaid, true);
     await requireNotice(unpaid.bookingId, 'Expired');
     await waitForIntent(unpaid, 'cancelled');
@@ -243,13 +250,13 @@ export default function LocalCheck() {
     await sleep(Math.max(0, verifyPaidAt - Date.now()));
     await waitFor(paid.bookingId, 'Confirmed');
     await availability(paid, false);
-    log('PASS · Paid booking still confirmed and unavailable after 16 minutes');
+    log('PASS · Paid booking still confirmed and unavailable past the payment window');
   }
 
   return <section className="page">
     <h1>Local booking checks</h1>
     <p>{location.hash ? 'Check access from the second Google account.' :
-      'Creates four test bookings. One stays confirmed. Keep this tab open for 16 minutes.'}</p>
+      'Creates four test bookings. One stays confirmed. Keep this tab open until one minute after the payment window.'}</p>
     {profileState === 'loading' && <p role="status">Checking guest profile…</p>}
     {(profileState === 'missing' || profileState === 'error') &&
       <p role="alert"><a href="/profile">Open your profile</a> to complete guest details or retry.</p>}

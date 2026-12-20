@@ -92,6 +92,7 @@ async function main(){
     console.log(new Date(),x.bookingId,x.items[0].roomId,checkIn);
     await wait(x,'AwaitingPayment');
     assert.equal(await available(x),false);
+    return check(path(x),a);
   }
   async function pay(x,scenario){
     for(let i=0;i<60;i++){
@@ -109,17 +110,22 @@ async function main(){
   await check('/api/booking',a,invalid,409);
   assert.equal(await available(invalid),true);
   const begin=Date.now();
+  let deadline,end;
   if (!process.argv.includes("--quick")) {
-    await create(unpaid);
+    const hold=await create(unpaid);
+    deadline=Date.parse(hold.paymentExpiresAt);
+    assert.ok(Number.isFinite(deadline));
     await check(path(unpaid)+'?includeContact=true',b,null,404);
     await check(path(unpaid)+'/cancel',b,{},404);
     await check('/payment/intent?includeContact=true',b,{bookingId:unpaid.bookingId},403);
-    await create(paid);
+    const other=await create(paid);
+    const duration=Date.parse(other.paymentExpiresAt)-Date.parse(other.createdAt);
+    assert.ok(duration>=60000 && duration<=86400000 && duration%60000===0);
     await pay(paid,'success');
     await wait(paid,'Confirmed');
     await checkNotice(paid,'Confirmed');
+    end=Date.now()+duration+60000;
   }
-  const end=Date.now()+16*60000;
   await create(failed);
   await pay(failed,'expired_card');
   await wait(failed,'Failed');
@@ -145,16 +151,16 @@ async function main(){
   assert.equal(await available(winner),true);
   console.log('Failure, race and cancellation passed',winner.bookingId);
   if(process.argv.includes('--quick'))return;
-  while(Date.now()<end){
+  while(Date.now()<deadline+120000){
     const s=await status(unpaid);
     if(s==='Expired')break;
     assert.equal(s,'AwaitingPayment');
-    if(Date.now()-begin<895000)assert.equal(await available(unpaid),false);
+    if(Date.now()<deadline-5000)assert.equal(await available(unpaid),false);
     await sleep(5000);
   }
   assert.equal(await status(unpaid),'Expired');
   await checkNotice(unpaid,'Expired');
-  assert.ok(Date.now()-begin>=900000);
+  assert.ok(Date.now()>=deadline);
   console.log('Expired after seconds',(Date.now()-begin)/1000);
   assert.equal(await available(unpaid),true);
   await sleep(Math.max(0,end-Date.now()));
