@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net"
@@ -41,12 +42,19 @@ func TestProfilePreview(t *testing.T) {
 	}
 	accounts := map[string]session{}
 	tokens := map[string]string{}
-	for path, name := range map[string]string{"/first": "Ada Example", "/second": "Sam", "/pending": "Terry Example"} {
+	for path, name := range map[string]string{"/first": "Ada Example", "/second": "Sam", "/pending": "Terry Example", "/order": "Alex Example"} {
 		account := session{identity{Subject: uuid.NewString(), Email: path[1:] + "@guest.test", Expires: time.Now().Unix() + 900, Role: "guest"}, name}
 		data, _ := json.Marshal(account)
 		token := "fixture." + base64.RawURLEncoding.EncodeToString(data) + ".local"
 		accounts["Bearer "+token] = account
 		tokens[path] = token
+		if path == "/order" {
+			err := profiles.create(context.Background(), &Guest{ID: uuid.MustParse(account.Subject), Email: account.Email,
+				Profile: Profile{FirstName: "Alex", LastName: "Example", Preferences: &Preferences{RoomType: "twin", Floor: "high"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := accounts[r.Header.Get("Authorization")]
@@ -92,6 +100,16 @@ func TestProfilePreview(t *testing.T) {
 	})
 	mux.Handle("/api/guests", a.router())
 	mux.Handle("/api/guests/", a.router())
+	mux.HandleFunc("GET /api/rooms/search", func(w http.ResponseWriter, r *http.Request) {
+		rooms := []map[string]any{}
+		for index, floor := range []int{1, 2, 3} {
+			rooms = append(rooms, map[string]any{"id": floor, "hotel_id": 1, "room_number": floor*100 + 1, "floor": floor,
+				"room_type": []string{"single", "twin", "twin"}[index], "capacity": 2, "bed_type": "Single", "size": 20,
+				"accommodation_type": "room", "hotel": map[string]any{"id": 1, "name": "Test Hotel", "city": "Bath", "country": "UK"}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"total_pages": 1, "rooms": rooms})
+	})
+	mux.HandleFunc("/hotels/1", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("[]")) })
 	mux.HandleFunc("/profile", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
 	mux.Handle("/assets/", http.FileServer(http.Dir(root)))
@@ -113,6 +131,7 @@ func TestProfilePreview(t *testing.T) {
 	preview.Listener = listener
 	preview.Start()
 	defer preview.Close()
+	t.Logf("Room order: %s/order and %s/hotels/1", preview.URL, preview.URL)
 	t.Logf("Open %s/first, %s/second and %s/pending. Preview stops after ten minutes.", preview.URL, preview.URL, preview.URL)
 	deadline := time.Now().Add(10 * time.Minute)
 	for time.Now().Before(deadline) {

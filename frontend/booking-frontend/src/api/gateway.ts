@@ -80,6 +80,27 @@ export async function deleteAccount(owner: string, confirmation: string) {
   return 'unavailable';
 }
 
+export interface RoomOrderDecision {
+  purpose: 'room-order';
+  version: number;
+  revision: number;
+  granted: boolean;
+  changedAt: string | null;
+}
+
+export async function roomOrderConsent(owner: string, signal: AbortSignal, change?: { revision: number; granted: boolean }) {
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  const result = await request<RoomOrderDecision>('/api/guests/me/consents/room-order', {
+    method: change ? 'PUT' : 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    body: change && JSON.stringify({ version: 1, revision: change.revision, granted: change.granted }),
+  });
+  if (getUserInfo()?.sub !== owner || result.purpose !== 'room-order' || result.version !== 1 ||
+      !Number.isSafeInteger(result.revision) || result.revision < 0 || typeof result.granted !== 'boolean' ||
+      (result.granted && (!result.changedAt || result.revision === 0)) ||
+      (change && result.granted !== change.granted)) throw new Error('Could not verify choice');
+  return result;
+}
+
 interface GuestArchive {
   version: number;
   account: { id: string };
@@ -88,6 +109,8 @@ interface GuestArchive {
   payments: { bookingId: string }[];
   notifications: { id: string }[];
   emailEnabled: boolean;
+  roomOrderConsent: RoomOrderDecision;
+  consentHistory: RoomOrderDecision[];
 }
 
 export async function guestArchive(owner: string, signal: AbortSignal) {
@@ -104,7 +127,8 @@ export async function guestArchive(owner: string, signal: AbortSignal) {
   const data: GuestArchive = JSON.parse(await file.text());
   if (signal.aborted || getUserInfo()?.sub !== owner || data.version !== 1 || data.account.id !== owner ||
       (data.profile !== null && data.profile.id !== owner) || typeof data.emailEnabled !== 'boolean' ||
-      !Array.isArray(data.bookings) || !Array.isArray(data.notifications) || !Array.isArray(data.payments)) {
+      !Array.isArray(data.bookings) || !Array.isArray(data.notifications) || !Array.isArray(data.payments) ||
+      data.roomOrderConsent?.purpose !== 'room-order' || !Array.isArray(data.consentHistory)) {
     throw new Error('Unexpected export');
   }
   return { file, data };

@@ -3,6 +3,7 @@ import { useProfile } from '../useProfile';
 import GuestEditor from '../components/GuestEditor';
 import DeleteAccount from '../components/DeleteAccount';
 import GuestDownload from '../components/GuestDownload';
+import RoomOrderChoice from '../components/RoomOrderChoice';
 import BookingHistory from '../components/BookingHistory';
 
 export default function ProfilePage() {
@@ -28,6 +29,7 @@ export default function ProfilePage() {
         <button className="nav-btn-outline profile-logout" onClick={logout}>Sign out</button>
       </div>
       <GuestEditor />
+      {user && <RoomOrderChoice key={user.sub} owner={user.sub} />}
       {user && <GuestDownload key={user.sub} owner={user.sub} />}
       <h2>My bookings</h2>
       <BookingHistory />

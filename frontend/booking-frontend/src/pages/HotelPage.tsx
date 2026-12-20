@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useContext, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../useAuth';
+import { ProfileContext } from '../useProfile';
+import { useRoomOrder } from '../useRoomOrder';
 import { searchAllRooms } from '../api/gateway';
 import { useSearch } from '../useSearch';
 import { useNightlyRate } from '../useNightlyRate';
@@ -14,6 +17,16 @@ export default function HotelPage() {
   const [rooms, setRooms] = useState<Room[]>();
   const [error, setError] = useState('');
   const pricing = useNightlyRate();
+  const { user } = useAuth();
+  const profile = useContext(ProfileContext)?.profile;
+  const { choice } = useRoomOrder(user?.sub);
+  const preferences = choice?.granted && profile && profile.id === user?.sub ? profile.preferences : undefined;
+  const preferredType = preferences?.roomType.toLowerCase();
+  const floorDirection = preferences?.floor === 'high' ? -1 : preferences?.floor === 'low' ? 1 : 0;
+  const personalised = Boolean(preferredType || floorDirection);
+  const ordered = personalised ? rooms?.slice().sort((a, b) =>
+    Number(b.room_type.toLowerCase() === preferredType) - Number(a.room_type.toLowerCase() === preferredType)
+    || floorDirection * (a.floor - b.floor)) : rooms;
 
   useEffect(() => {
     let current = true;
@@ -38,10 +51,11 @@ export default function HotelPage() {
         {hotel.images.map(image => <img key={image.id} src={previewUrl(image.url, 1400)} alt={image.title || hotel.name} />)}
       </div>}
       <h2>Available accommodation</h2>
+      {personalised && <p className="room-order-note">Sorted by your room preferences. <Link to="/profile">Manage in profile</Link></p>}
       <p className="hint">{params.checkIn} → {params.checkOut} · {params.adults + params.children} guest{params.adults + params.children === 1 ? '' : 's'}</p>
     </>}
     <div className="room-list">
-      {rooms?.map(room => {
+      {ordered?.map(room => {
         const photo = room.images?.find(image => image.is_primary) ?? room.images?.[0];
         const price = pricing.ready ? pricing.rate(room) : null;
         return <button key={room.id} className="room-card" onClick={() => navigate(`/rooms/${room.id}`)}>

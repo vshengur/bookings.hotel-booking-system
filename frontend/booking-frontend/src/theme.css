@@ -188,6 +188,25 @@ h1, .section-line h2, .interior .page > h2 { font: 500 clamp(2rem, 3.6vw, 2.85re
 .guest-download { margin: 0; }
 .guest-download button, .history-pages button { border-color: #9cbbb1; }
 .guest-download button { display: inline-flex; gap: .6rem; align-items: center; }
+.privacy-choice { align-items: flex-start; }
+.privacy-choice [role="status"] strong { color: var(--sea); }
+.privacy-choice button[role="switch"] {
+  padding: 0; border: 0; height: 44px; width: 56px; position: relative;
+  background: transparent; flex-shrink: 0;
+}
+.privacy-choice button[role="switch"]::before {
+  content: ''; width: 56px; height: 32px; border-radius: 24px; background: #62736e;
+}
+.privacy-choice button[aria-checked="true"]::before { background: var(--sea); }
+.privacy-choice button[role="switch"] span {
+  position: absolute; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: white;
+}
+.privacy-choice button[aria-checked="true"] span { transform: translateX(24px); }
+@media (prefers-reduced-motion: no-preference) {
+  .privacy-choice button[role="switch"] span { transition: transform .18s var(--ease); }
+}
+.room-order-note { font-size: .93rem; color: var(--sea); }
+.room-order-note a { color: inherit; font-weight: 600; }
 .history-summary, .guest-edit, .guest-download button:hover:not(:disabled), .history-pages button:hover:enabled { color: var(--dark); background: var(--mint); }
 .history-summary { margin-top: 0; padding: 1.5rem; border-radius: 16px; }
 .history-summary dd { font-weight: 600; }

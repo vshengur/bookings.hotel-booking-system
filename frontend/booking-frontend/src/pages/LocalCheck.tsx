@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   GatewayError, cancelBooking, checkGuestSession, checkRoomAvailability, createBooking, createPaymentIntent,
   getActiveRoomPrices, getBooking, getBookingHistory, getMyBookings, searchRooms, simulatePaymentSuccess,
-  getBookingNotices, markNoticeRead, lookupGuest, guestProfile, guestArchive, type BookingNotice,
+  getBookingNotices, markNoticeRead, lookupGuest, guestProfile, guestArchive, roomOrderConsent, type BookingNotice,
 } from '../api/gateway';
 import { useProfile } from '../useProfile';
 import { nightlyRate } from '../useNightlyRate';
@@ -94,11 +94,13 @@ export default function LocalCheck() {
     const controller = new AbortController();
     try {
       const id = await checkGuestSession();
-      const [{ data }, history, recent] = await Promise.all([
-        guestArchive(id, controller.signal), getBookingHistory(id), getBookingNotices(),
+      const [{ data }, history, recent, consent] = await Promise.all([
+        guestArchive(id, controller.signal), getBookingHistory(id), getBookingNotices(), roomOrderConsent(id, controller.signal),
       ]);
       const ids = new Set(data.bookings.map(b => b.id));
-      if (data.profile?.id !== id || ids.size !== history.summary.totalBookings || data.bookings.length !== ids.size ||
+      if (data.roomOrderConsent.revision !== consent.revision || data.roomOrderConsent.granted !== consent.granted ||
+          data.consentHistory.length !== consent.revision ||
+          data.profile?.id !== id || ids.size !== history.summary.totalBookings || data.bookings.length !== ids.size ||
           history.bookings.some(b => !ids.has(b.id)) || data.payments.some(p => !ids.has(p.bookingId)) ||
           recent.some(n => !data.notifications.some(item => item.id === n.id))) {
         throw new Error();

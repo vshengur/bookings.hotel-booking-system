@@ -35,7 +35,7 @@ export default function GuestDownload({ owner }: { owner: string }) {
   return <section className="guest-download" aria-labelledby="download-title">
     <div>
       <h2 id="download-title">Your data</h2>
-      <p>Download your account, profile, bookings, payments and notifications in one JSON file. Keep it private.</p>
+      <p>Download your profile, privacy choices, bookings, payments and notifications in one JSON file. Keep it private.</p>
       <div role="status">{state === 'error' ? 'Could not prepare your file. Please try again.' :
         state === 'done' ? 'Download started.' : ''}</div>
     </div>
