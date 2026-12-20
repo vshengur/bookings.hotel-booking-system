@@ -28,6 +28,14 @@ COPY imported (id,booking_id,guest_id,status,check_in,check_out,created_at,read_
 '@
 $verify = @'
 \.
+-- Older charts may not have initialized the retention schema yet.
+DO $$
+BEGIN
+    IF to_regclass('retired_notices') IS NOT NULL THEN
+        DELETE FROM imported i USING retired_notices r
+        WHERE r.notice_hash=notice_key(i.booking_id,i.status);
+    END IF;
+END $$;
 INSERT INTO booking_notifications AS n (id,booking_id,guest_id,status,check_in,check_out,created_at,read_at)
 SELECT id,booking_id,guest_id,status,check_in,check_out,created_at,read_at FROM imported
 ON CONFLICT (id) DO UPDATE SET read_at=excluded.read_at

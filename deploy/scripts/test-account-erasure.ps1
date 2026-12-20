@@ -1,7 +1,8 @@
 #Requires -Version 7.4
 param(
     [Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
-    [ValidatePattern('^[\w.-]+$')][string]$PaymentTag = $Tag
+    [ValidatePattern('^[\w.-]+$')][string]$PaymentTag = $Tag,
+    [ValidatePattern('^[\w.-]+$')][string]$NotificationTag = $Tag
 )
 # Standalone disposable services. No exposed ports, existing secrets, accounts or volumes.
 $ErrorActionPreference = 'Stop'
@@ -81,7 +82,7 @@ try {
     $null = Start-ErasureFixture payment-service ($options + @('-e',"ConnectionStrings__Db=${connection}payment",
         '-e','ASPNETCORE_URLS=http://+:80',"hotel-booking/payment-service:$PaymentTag"))
     $inbox = Start-ErasureFixture notification-service ($options + @('-e',"ConnectionStrings__Postgres=${connection}notifications",
-        '-e','ASPNETCORE_URLS=http://+:8080',"hotel-booking/notification-service:$Tag"))
+        '-e','ASPNETCORE_URLS=http://+:8080','-e','Retention__Days=90',"hotel-booking/notification-service:$NotificationTag"))
     Wait-ErasureFixture 'service listeners' {
         try {
             docker exec $pg bash -ec 'for p in bookings-service/80 payment-service/80 notification-service/8080 guest-service/8080; do : >/dev/tcp/$p; done' 2>$null
@@ -110,6 +111,12 @@ try {
     if ((Invoke-TestSql postgres "SELECT count(*) FROM bookings WHERE guest_id='$owner'") -ne '1') { throw 'Worker initiated an unlink' }
     Test-ErasureRequest GET /validate-token 200
     docker stop -t 5 $inbox | Out-Null
+    $oldBooking = [guid]::NewGuid()
+    Invoke-TestSql notifications "WITH seeded AS (
+        INSERT INTO booking_notifications(id,booking_id,guest_id,status,check_in,check_out,created_at)
+        VALUES (gen_random_uuid(),'$oldBooking',gen_random_uuid(),'Expired',current_date-100,current_date-99,now()-interval '100 days')
+        RETURNING id)
+        INSERT INTO email_outbox(notice_id,sent_at,attempts) SELECT id,now()-interval '99 days',1 FROM seeded"
     Test-ErasureRequest DELETE /me 202 $body
     Test-ErasureRequest GET /validate-token 401
     if ((Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE user_id='$owner' AND erasure_phase='cleanup' AND retry_at IS NOT NULL") -ne '1') { throw 'Missing durable cleanup job' }
@@ -121,6 +128,12 @@ try {
     Wait-ErasureFixture 'notification restart' {
         try { docker exec $pg wget -qO- http://notification-service:8080/health *> $null; return $true } catch { return $false }
     }
+    Wait-ErasureFixture 'automatic retention on startup' {
+        (Invoke-TestSql notifications "SELECT count(*) FROM retired_notices WHERE notice_hash=notice_key('$oldBooking','Expired')") -eq '1'
+    }
+    if ((Invoke-TestSql notifications "SELECT count(*) FROM booking_notifications WHERE booking_id='$oldBooking'") -ne '0') { throw 'Expired notice retained' }
+    if ((Invoke-TestSql notifications "SELECT sent FROM retired_mail_counts") -ne '1') { throw 'Delivery count lost' }
+    Write-Host 'PASS automatic retention on startup with preserved mail counters.'
     Wait-ErasureFixture 'automatic cleanup without another DELETE' {
         (Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE user_id='$owner'") -eq '0'
     }

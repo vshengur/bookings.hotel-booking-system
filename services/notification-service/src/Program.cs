@@ -20,6 +20,8 @@ var connection = config.GetConnectionString("Postgres") ?? new NpgsqlConnectionS
 }.ConnectionString;
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
 builder.Services.AddSingleton<BookingInbox>();
+builder.Services.AddSingleton(NoticeRetentionPolicy.Read(config));
+builder.Services.AddHostedService<NoticeRetention>();
 builder.Services.AddHostedService<BookingInboxListener>();
 if (config.GetValue<bool>("Mailpit:Enabled"))
 {

@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Bookings.Contracts;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NotificationService.Controllers;
@@ -21,6 +23,81 @@ public sealed class NotificationTests
 
     private static BookingStatusChangedV1 Event(string status) => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         status, new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 3), DateTime.UtcNow);
+
+    [Test]
+    public void RetentionIsOptInAndRejectsInvalidValues()
+    {
+        var config = new ConfigurationManager();
+        Assert.That(NoticeRetentionPolicy.Read(config).Days, Is.Zero);
+        foreach (var value in new[] { "0", "1", "90", "3650" })
+        {
+            config["Retention:Days"] = value;
+            Assert.That(NoticeRetentionPolicy.Read(config).Days, Is.EqualTo(int.Parse(value)));
+        }
+        foreach (var value in new[] { "", "01", "-1", "1.5", "3651", "true", " 10" })
+        {
+            config["Retention:Days"] = value;
+            Assert.Throws<InvalidOperationException>(() => NoticeRetentionPolicy.Read(config));
+        }
+    }
+
+    [Test]
+    public async Task CleanupRespectsStayAndDeliveryDatesAndBlocksReplay()
+    {
+        await using var db = TestDb();
+        var inbox = new BookingInbox(db);
+        await inbox.InitializeAsync(default);
+        var now = DateTime.UtcNow;
+        var old = DateOnly.FromDateTime(now).AddDays(-100);
+        async Task<BookingStatusChangedV1> Seed(string result, int age = 100, int deliveryAge = 100,
+            bool future = false)
+        {
+            var e = Event("Confirmed") with { CheckIn = old.AddDays(-1), CheckOut = future ? old.AddDays(110) : old,
+                OccurredAt = now.AddDays(-age), PmsNumber = "test-only" };
+            if (result == "off") await inbox.SetEmailAsync(e.GuestId, false, default);
+            await inbox.RecordAsync(e, default);
+            await using var update = db.CreateCommand("""
+                UPDATE email_outbox SET sent_at=CASE WHEN $1='sent' THEN $2 END,
+                    skipped_at=CASE WHEN $1='skipped' THEN $2 END,
+                    failed_at=CASE WHEN $1='failed' THEN $2 END, attempts=1
+                WHERE notice_id=$3
+                """);
+            update.Parameters.AddWithValue(result);
+            update.Parameters.AddWithValue(now.AddDays(-deliveryAge));
+            update.Parameters.AddWithValue(e.EventId);
+            await update.ExecuteNonQueryAsync();
+            return e;
+        }
+        var retire = new[] { await Seed("sent"), await Seed("skipped"), await Seed("failed"), await Seed("off") };
+        var keep = new[] { await Seed("pending"), await Seed("sent", age: 89),
+            await Seed("failed", deliveryAge: 89), await Seed("sent", future: true) };
+        NoticeRetention Worker(int days) => new(db, new(days), NullLogger<NoticeRetention>.Instance);
+        Assert.That(await Worker(0).RunBatchAsync(default), Is.Zero);
+        Assert.That(await Worker(101).RunBatchAsync(default), Is.Zero);
+        await using var guard = await db.OpenConnectionAsync();
+        await using var tx = await guard.BeginTransactionAsync();
+        await using var hold = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended($1::text,1))", guard, tx);
+        hold.Parameters.AddWithValue(retire[0].GuestId);
+        await hold.ExecuteNonQueryAsync();
+        var workers = await Task.WhenAll(Worker(90).RunBatchAsync(default), Worker(90).RunBatchAsync(default));
+        Assert.That(workers.Sum(), Is.EqualTo(3));
+        await tx.RollbackAsync();
+        Assert.That(await Worker(90).RunBatchAsync(default), Is.EqualTo(1));
+        Assert.That(await Worker(90).RunBatchAsync(default), Is.Zero);
+        await inbox.InitializeAsync(default);
+        foreach (var e in retire)
+        {
+            await inbox.RecordAsync(e, default);
+            await inbox.RecordAsync(e with { EventId = Guid.NewGuid(), OccurredAt = now }, default);
+            Assert.That(await inbox.ExportAsync(e.GuestId, default), Is.Empty);
+        }
+        Assert.That(await inbox.EmailEnabledAsync(retire[3].GuestId, default), Is.False);
+        foreach (var e in keep) Assert.That(await inbox.ExportAsync(e.GuestId, default), Has.Count.EqualTo(1));
+        var otherStatus = retire[0] with { EventId = Guid.NewGuid(), Status = "Cancelled", OccurredAt = now };
+        await inbox.RecordAsync(otherStatus, default);
+        Assert.That((await inbox.RecentAsync(otherStatus.GuestId, default)).Single().Id, Is.EqualTo(otherStatus.EventId));
+        foreach (var e in keep.Append(otherStatus)) await inbox.EraseAsync(e.GuestId, default);
+    }
 
     [TestCase("Expired")]
     [TestCase("Failed")]

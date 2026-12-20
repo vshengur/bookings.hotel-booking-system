@@ -13,6 +13,10 @@ public sealed class EmailMetricsController(NpgsqlDataSource db) : ControllerBase
         if (!User.IsInRole("admin")) return StatusCode(StatusCodes.Status403Forbidden);
         // One consistent snapshot of the durable log, including retries across restarts.
         await using var query = db.CreateCommand("""
+            SELECT a.attempts + c.attempts, a.sent + c.sent, a.failed + c.failed,
+                   a.skipped + c.skipped, a.pending, a.lookup_failures + c.lookup_failures,
+                   a.found + c.found, a.missing + c.missing
+            FROM retired_mail_counts c CROSS JOIN (
             SELECT coalesce(sum(attempts), 0),
                    count(*) FILTER (WHERE sent_at IS NOT NULL),
                    count(*) FILTER (WHERE failed_at IS NOT NULL),
@@ -22,6 +26,7 @@ public sealed class EmailMetricsController(NpgsqlDataSource db) : ControllerBase
                    count(*) FILTER (WHERE guest_lookup='found'),
                    count(*) FILTER (WHERE guest_lookup='missing')
             FROM email_outbox
+            ) a(attempts, sent, failed, skipped, pending, lookup_failures, found, missing)
             """);
         await using var row = await query.ExecuteReaderAsync(ct);
         await row.ReadAsync(ct);

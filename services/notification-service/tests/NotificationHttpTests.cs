@@ -239,6 +239,8 @@ public sealed class NotificationHttpTests
         foreach (var (key, value) in new[] { ("attempts_total", 2), ("accepted_total", 1), ("errors_total", 1),
                      ("failed_total", 0), ("skipped_total", 0), ("pending", 0) })
             Assert.That(after["notification_email_" + key] - before["notification_email_" + key], Is.EqualTo(value));
+        await server.Services.GetRequiredService<BookingInbox>().EraseAsync(owner, default);
+        Assert.That(await ReadMetrics(), Is.EquivalentTo(after));
     }
 
     [Test]
