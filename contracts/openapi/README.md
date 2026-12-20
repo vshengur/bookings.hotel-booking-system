@@ -19,19 +19,17 @@ CI-enforced contracts.
 
 ## Go services (auth-service, room-service, guest-service)
 
-These services use hand-written API descriptions. `guest-service.yaml` covers the four profile routes exposed through the Gateway. Its internal email lookup uses `guest/v1/guest.proto`.
+These services use hand-written API descriptions. `guest-service.yaml` covers profile access and JSON export through the Gateway. Its internal email lookup uses `guest/v1/guest.proto`.
 
 `room-service.yaml` in this directory hand-documents only the three endpoints
 bookings-service actually calls (`/api/rooms/{id}/availability|reserve|release`), verified
 directly against the Go handlers. It is a boundary contract, not a full API reference.
 
-`auth-service.yaml` covers every route dev-gateway exposes at `/api/auth/*` (the proxy
-rewrite is a prefix strip, not an allowlist — all of `/login`, `/callback`, `/users`,
-`/validate-token` are reachable, not just what the still-scaffolding frontend currently
-calls). It also flags a real duplication found while writing it: REST `/validate-token`
-and the gRPC `ValidateToken` (`contracts/proto/auth/v1/auth.proto`) are two independent
-implementations of the same check with no shared code path — they can silently disagree
-if one changes without the other.
+The Gateway strips `/api/auth` before forwarding to auth-service on port 8080.
+`auth-service.yaml` documents login, session validation, guest account deletion
+and admin access. The running service uses REST for token validation.
+The three internal `DELETE /internal/guests/me` handlers are described in the
+[guest service guide](../../services/guest-service/README.md#удаление-аккаунта).
 
 If room-service or auth-service grow more cross-service consumers, either extend the
 hand-written files per-endpoint as each one gets consumed, or invest in swaggo and export

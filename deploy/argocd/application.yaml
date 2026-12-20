@@ -21,20 +21,23 @@ spec:
         - name: imageTags.room-service
           value: hold-1220-09
           forceString: true
-        - name: imageTags.bookings-service
-          value: export-1220-12
-          forceString: true
-        - name: imageTags.guest-service
-          value: export-1220-12
-          forceString: true
-        - name: imageTags.notification-service
-          value: export-1220-12
-          forceString: true
         - name: imageTags.payment-service
           value: export-1220-12
           forceString: true
+        - name: imageTags.bookings-service
+          value: erase-1220-15
+          forceString: true
+        - name: imageTags.guest-service
+          value: erase-1220-15
+          forceString: true
+        - name: imageTags.notification-service
+          value: erase-1220-15
+          forceString: true
+        - name: imageTags.auth-service
+          value: erase-1220-15
+          forceString: true
         - name: imageTags.booking-frontend
-          value: coast-1220-14
+          value: erase-1220-15
           forceString: true
   destination:
     server: https://kubernetes.default.svc

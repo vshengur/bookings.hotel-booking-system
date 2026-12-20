@@ -1,32 +1,27 @@
 openapi: 3.0.3
 info:
-  title: auth-service — REST surface
-  version: 1.0.0
-  description: >
-    Hand-authored — auth-service (Go/Gin) has no OpenAPI generator wired up. This covers
-    every route registered in routes/routes.go and exposed through dev-gateway at
-    `/api/auth/*` (nginx strips the `/api/auth/` prefix and proxies the rest as-is, so
-    every route below is reachable, not just the ones the still-scaffolding frontend
-    currently calls).
-
-    auth-service also exposes a separate gRPC surface (`ValidateToken`) used internally —
-    see contracts/proto/auth/v1/auth.proto. The REST `/validate-token` below is a second,
-    independent implementation of the same check; the two are not guaranteed to agree if
-    one changes without the other — treat that as a known duplication, not a deliberate
-    two-tier design.
-
-    Verified against services/auth-service/handlers/{auth,token,user}.go and models/user.go.
-
+  title: Hotel Booking Auth Service
+  version: 1.1.0
+  description: The Gateway strips the /api/auth prefix. Internal services call port 8080 directly.
 servers:
-  - url: http://auth-service:5000
-
+  - url: /api/auth
+  - url: http://auth-service:8080
+security:
+  - bearerAuth: []
 paths:
+  /health:
+    get:
+      security: []
+      responses:
+        '200': { description: Database reachable }
+        '500': { description: Database unavailable }
   /login:
     get:
       operationId: login
-      summary: Returns the Google OAuth consent URL for the client to redirect to.
+      security: []
       responses:
         '200':
+          description: Google OAuth URL and an HttpOnly oauth_state cookie
           content:
             application/json:
               schema:
@@ -34,32 +29,25 @@ paths:
                 required: [auth_url]
                 properties:
                   auth_url: { type: string, format: uri }
-
   /callback:
     get:
       operationId: googleCallback
-      summary: >
-        Google OAuth redirect target. Exchanges the code, finds-or-creates the user,
-        issues a JWT, then 302-redirects the browser to `FrontendURL?token=<jwt>`
-        (not a JSON response).
+      security: []
       parameters:
-        - name: code
-          in: query
-          required: true
-          schema: { type: string }
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: oauth_state, in: cookie, required: true, schema: { type: string } }
       responses:
-        '302': { description: 'Redirect to `${FRONTEND_URL}?token=<jwt>`' }
-        '400': { description: Missing code }
+        '302': { description: Redirect to frontend with the token }
+        '400': { description: Missing code or invalid state }
         '500': { description: Google exchange or token generation failed }
-
   /validate-token:
     get:
       operationId: validateTokenRest
-      summary: REST duplicate of the gRPC ValidateToken RPC — see description above.
-      security:
-        - bearerAuth: []
+      summary: Check JWT and match subject, email and role against a live account
       responses:
         '200':
+          description: Authenticated account
           content:
             application/json:
               schema:
@@ -68,65 +56,131 @@ paths:
                 properties:
                   message: { type: string }
                   claims: { type: object, additionalProperties: true }
-        '401': { description: Missing or invalid Authorization header / token }
-
+        '401': { description: Invalid session or account changed }
+        '503': { description: Account store unavailable }
+  /validate-admin:
+    get:
+      responses:
+        '204': { description: Active admin }
+        '401': { description: Invalid session }
+        '403': { description: Admin required }
+        '503': { description: Account store unavailable }
+  /me:
+    delete:
+      operationId: eraseGuestAccount
+      summary: Close the signed-in hotel guest account and unlink completed stays
+      description: >
+        Only the current guest (role guest or the default empty role). No query parameters.
+        Maximum body size 64 bytes. The Google account is unaffected.
+        Booking and payment records remain for accounting. On failure repeat the
+        same request to finish cleanup. Earlier steps may already be permanent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: string, enum: ['DELETE'] }
+      responses:
+        '204': { description: Account deleted and session invalidated }
+        '400': { description: Invalid confirmation or query }
+        '401': { description: Invalid session }
+        '403': { description: Guest role required }
+        '409':
+          description: Resolve outstanding operations before closing the account
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string, enum: [active_booking, unsettled_payment] }
+        '503': { description: Cleanup incomplete or unavailable }
   /users:
     get:
       operationId: getAllUsers
+      summary: List users as admin
       responses:
         '200':
+          description: Active users
           content:
             application/json:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/User' }
+        '401': { description: Invalid session }
+        '403': { description: Admin required }
     post:
       operationId: createUser
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/User' }
+      summary: Create a user as admin
+      requestBody: { $ref: '#/components/requestBodies/UserEdit' }
       responses:
-        '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/User' }
+        '201': { $ref: '#/components/responses/User' }
         '400': { description: Invalid body }
-
+        '401': { description: Invalid session }
+        '403': { description: Admin required }
   /users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
     get:
       operationId: getUserById
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: integer }
+      summary: Read a user as admin
       responses:
-        '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/User' }
+        '200': { $ref: '#/components/responses/User' }
         '400': { description: Invalid id }
+        '401': { description: Invalid session }
+        '403': { description: Admin required }
         '404': { description: Not found }
-
+    put:
+      summary: Edit a user as admin
+      requestBody: { $ref: '#/components/requestBodies/UserEdit' }
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        '400': { description: Invalid data }
+        '401': { description: Invalid session }
+        '403': { description: Admin required }
+        '404': { description: Not found }
+    delete:
+      summary: Soft delete as admin without cross-service erasure
+      responses:
+        '204': { description: User disabled }
+        '400': { description: Invalid id }
+        '401': { description: Invalid session }
+        '403': { description: Admin required }
+        '404': { description: Not found }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-
+  requestBodies:
+    UserEdit:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, fullName]
+            properties:
+              email: { type: string, format: email }
+              fullName: { type: string, maxLength: 200 }
+              role: { type: string, maxLength: 50 }
+  responses:
+    User:
+      description: User record
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/User' }
   schemas:
     User:
       type: object
-      description: >
-        `UserID` is a stable UUID string used as the cross-service guestId — this is the
-        identifier other services should reference, not the numeric gorm primary key (`ID`,
-        inherited from gorm.Model, not itself part of any documented cross-service contract).
       properties:
-        ID: { type: integer, description: 'gorm.Model primary key — internal to auth-service' }
-        UserID: { type: string, format: uuid, description: cross-service guestId }
+        ID: { type: integer, description: Internal auth-service primary key }
+        UserID: { type: string, format: uuid, description: Cross-service guestId }
         Email: { type: string, format: email }
         FullName: { type: string }
         Role: { type: string }

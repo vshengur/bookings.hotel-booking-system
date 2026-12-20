@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Guest profiles
-  version: 1.1.0
+  version: 1.2.0
 security:
   - bearer: []
 paths:
@@ -15,6 +15,7 @@ paths:
         '400': { description: Invalid profile or unsupported fields }
         '401': { description: Invalid session }
         '409': { description: Profile already exists }
+        '410': { description: Account closure has already removed this profile }
         '503': { description: Dependency unavailable }
   /api/guests/me:
     get:
