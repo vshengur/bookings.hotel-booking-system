@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Guest profiles
-  version: 1.0.0
+  version: 1.1.0
 security:
   - bearer: []
 paths:
@@ -34,6 +34,90 @@ paths:
         '401': { description: Invalid session }
         '404': { description: Profile does not exist }
         '503': { description: Dependency unavailable }
+  /api/guests/me/export:
+    get:
+      summary: Download the current subject's data as JSON
+      description: No query parameters. Null profile if not yet created. Payment amounts are integer minor units.
+      responses:
+        '200':
+          description: Personal data with all reservations, payments and notification events
+          headers:
+            Content-Disposition:
+              schema: { type: string, example: 'attachment; filename="my-hotel-data.json"' }
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, exportedAt, account, profile, bookings, payments, notifications, emailEnabled]
+                properties:
+                  version: { type: integer, enum: [1] }
+                  exportedAt: { type: string, format: date-time }
+                  account:
+                    type: object
+                    required: [id, email, name, role]
+                    properties:
+                      id: { type: string, format: uuid }
+                      email: { type: string, format: email }
+                      name: { type: string }
+                      role: { type: string }
+                  profile:
+                    oneOf:
+                      - { $ref: '#/components/schemas/Profile' }
+                      - { type: object, nullable: true, enum: [null] }
+                  bookings:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, checkInDate, checkOutDate, status, createdAtUtc, holdMinutes, items]
+                      properties:
+                        id: { type: string, format: uuid }
+                        checkInDate: { type: string, format: date }
+                        checkOutDate: { type: string, format: date }
+                        status: { type: string }
+                        createdAtUtc: { type: string, format: date-time }
+                        holdMinutes: { type: integer }
+                        confirmedAtUtc: { type: string, format: date-time, nullable: true }
+                        cancelledAtUtc: { type: string, format: date-time, nullable: true }
+                        items:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              roomId: { type: integer, format: int64 }
+                              adults: { type: integer }
+                              children: { type: integer }
+                              nights: { type: integer }
+                              nightlyAmount: { type: number }
+                              currency: { type: string }
+                  payments:
+                    type: array
+                    items:
+                      type: object
+                      required: [bookingId, amountMinor, currency, status, createdAt]
+                      properties:
+                        bookingId: { type: string, format: uuid }
+                        amountMinor: { type: integer, format: int64 }
+                        currency: { type: string }
+                        status: { type: string }
+                        createdAt: { type: string, format: date-time }
+                  notifications:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        bookingId: { type: string, format: uuid }
+                        status: { type: string }
+                        checkIn: { type: string, format: date }
+                        checkOut: { type: string, format: date }
+                        createdAt: { type: string, format: date-time }
+                        readAt: { type: string, format: date-time, nullable: true }
+                  emailEnabled: { type: boolean }
+        '400': { description: Query parameters are not supported }
+        '401': { description: Invalid session }
+        '503': { description: The complete export could not be prepared }
   /api/guests/{id}:
     get:
       summary: Administrator lookup by auth-service subject

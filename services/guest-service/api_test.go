@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +24,10 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 )
+
+type exportTransport func(*http.Request) (*http.Response, error)
+
+func (f exportTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestValidation(t *testing.T) {
 	for _, bad := range []Profile{
@@ -116,6 +122,7 @@ func TestProfile(t *testing.T) {
 	check(200, "GET", "/health", "", "")
 	for _, token := range []string{"", "invalid", "expired", "missing"} {
 		check(401, "GET", me, token, "")
+		check(401, "GET", me+"/export", token, "")
 	}
 	check(503, "GET", me, "unavailable", "")
 	check(404, "GET", me, "owner", "")
@@ -140,6 +147,65 @@ func TestProfile(t *testing.T) {
 		saved.Email != "owner@guest.test" || saved.Address.City != "Paris" || saved.DateOfBirth == nil || *saved.DateOfBirth != "2000-02-29" {
 		t.Fatalf("wrong saved profile %s: %v", profile, err)
 	}
+	t.Run("export", func(t *testing.T) {
+		realClient := a.client
+		defer func() { a.client = realClient }()
+		const path = me + "/export"
+		check(400, "GET", path+"?guestId="+owner.String(), "admin", "")
+		bookingID := uuid.New()
+		mode := "ok"
+		a.client = &http.Client{Transport: exportTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == strings.TrimPrefix(auth.URL, "http://") {
+				return http.DefaultTransport.RoundTrip(r)
+			}
+			if r.Header.Get("Authorization") != "Bearer owner" || r.Method != "GET" {
+				return nil, fmt.Errorf("bad session")
+			}
+			data := map[string]any{"owner": owner, "private": "DO_NOT_EXPORT"}
+			switch r.URL.Host + r.URL.Path {
+			case "bookings-service/internal/guests/me/bookings":
+				data["bookings"] = []any{map[string]any{"id": bookingID, "internal": "DO_NOT_EXPORT", "items": []any{map[string]any{"nightlyAmount": 19.95}}}}
+				data["payments"] = []any{map[string]any{"bookingId": bookingID, "amountMinor": 1995, "providerRef": "DO_NOT_EXPORT"}}
+			case "notification-service:8080/internal/guests/me/notifications":
+				data["notifications"] = []any{}
+				data["emailEnabled"] = false
+				if mode == "wrong" {
+					data["owner"] = other
+				}
+				if mode == "missing" {
+					delete(data, "notifications")
+				}
+				if mode == "down" {
+					return nil, fmt.Errorf("service down")
+				}
+			default:
+				return nil, fmt.Errorf("unexpected URL")
+			}
+			b, _ := json.Marshal(data)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b))}, nil
+		})}
+		w := request("GET", path, "owner", "")
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") ||
+			strings.Contains(w.Body.String(), "DO_NOT_EXPORT") || strings.Contains(w.Body.String(), "Bearer") || !strings.Contains(w.Body.String(), "19.95") {
+			t.Fatal("invalid export or unexpected fields")
+		}
+		var file struct {
+			Profile      Guest
+			Bookings     []stay
+			Payments     []payment
+			EmailEnabled *bool
+		}
+		if json.Unmarshal(w.Body.Bytes(), &file) != nil || file.Profile.ID != owner || file.Profile.Address.City != "Paris" ||
+			len(file.Bookings) != 1 || file.Bookings[0].ID != bookingID || len(file.Payments) != 1 || file.Payments[0].AmountMinor != 1995 || file.EmailEnabled == nil || *file.EmailEnabled {
+			t.Fatal("incomplete export")
+		}
+		for _, mode = range []string{"down", "wrong", "missing"} {
+			bad := request("GET", path, "owner", "")
+			if bad.Code != 503 || bad.Body.Len() != 0 || bad.Header().Get("Content-Disposition") != "" {
+				t.Fatal("partial export")
+			}
+		}
+	})
 	check(404, "GET", me, "other", "")
 	check(403, "GET", base+"/"+owner.String(), "other", "")
 	check(400, "GET", base+"/invalid", "admin", "")

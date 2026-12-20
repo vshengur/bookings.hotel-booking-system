@@ -22,6 +22,7 @@ import (
 )
 
 type identity struct {
+	Name    string `json:"name"`
 	Subject string `json:"sub"`
 	Email   string `json:"email"`
 	Expires int64  `json:"exp"`
@@ -149,6 +150,7 @@ func (a *api) router() *gin.Engine {
 	}, a.authenticate)
 	group.POST("", a.write)
 	group.GET("/me", a.read)
+	group.GET("/me/export", a.export)
 	group.PUT("/me", a.write)
 	group.GET("/:id", a.read)
 	return router
