@@ -22,6 +22,7 @@ type decision struct {
 	Revision  int64      `json:"revision"`
 	Granted   bool       `json:"granted"`
 	ChangedAt *time.Time `json:"changedAt"`
+	Reason    string     `json:"reason,omitempty"`
 }
 
 type choice struct {
@@ -100,18 +101,22 @@ func (s store) decide(ctx context.Context, owner uuid.UUID, input choice) (decis
 		if result.Granted == *input.Granted {
 			return nil
 		}
-		now := time.Now().UTC()
-		result.Granted = *input.Granted
-		result.Revision++
-		result.ChangedAt = &now
-		data, err := json.Marshal(result)
-		if err != nil {
-			return err
-		}
-		payload := s.box.Seal(nil, nil, data, decisionKey(owner, result.Revision))
-		return tx.Exec("INSERT INTO room_order_decisions(owner,revision,payload) VALUES (?,?,?)", owner, result.Revision, payload).Error
+		result, err = s.appendDecision(tx, owner, result, *input.Granted, "")
+		return err
 	})
 	return result, err
+}
+
+func (s store) appendDecision(tx *gorm.DB, owner uuid.UUID, previous decision, granted bool, reason string) (decision, error) {
+	now := time.Now().UTC()
+	next := decision{Purpose: "room-order", Version: roomOrderVersion, Revision: previous.Revision + 1,
+		Granted: granted, ChangedAt: &now, Reason: reason}
+	data, err := json.Marshal(next)
+	if err != nil {
+		return decision{}, err
+	}
+	payload := s.box.Seal(nil, nil, data, decisionKey(owner, next.Revision))
+	return next, tx.Exec("INSERT INTO room_order_decisions(owner,revision,payload) VALUES (?,?,?)", owner, next.Revision, payload).Error
 }
 
 // Reject duplicate or differently cased fields so one request cannot express conflicting choices.

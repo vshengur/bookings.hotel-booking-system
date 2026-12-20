@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Guest profiles
-  version: 1.3.0
+  version: 1.3.1
 security:
   - bearer: []
 paths:
@@ -198,6 +198,7 @@ components:
         revision: { type: integer, format: int64, minimum: 0 }
         granted: { type: boolean }
         changedAt: { type: string, format: date-time, nullable: true }
+        reason: { type: string, enum: [restore], description: Automatic reset during offline recovery. Omitted for guest choices. }
     Profile:
       type: object
       additionalProperties: false

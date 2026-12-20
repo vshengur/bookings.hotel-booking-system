@@ -34,7 +34,10 @@ func openProfiles(dsn, key string, restore bool) (store, error) {
 	if restore {
 		run = s.restoreLegacy
 	}
-	if err := run(); err != nil {
+	if err = s.checkServingDatabase(); err == nil {
+		err = run()
+	}
+	if err != nil {
 		if pool, e := db.DB(); e == nil {
 			pool.Close()
 		}
@@ -46,6 +49,17 @@ func openProfiles(dsn, key string, restore bool) (store, error) {
 func main() {
 	gin.SetMode(gin.ReleaseMode)
 	dsn, key := os.Getenv("GUEST_DATABASE_URL"), os.Getenv("GUEST_SERVICE_KEY")
+	if len(os.Args) == 2 && os.Args[1] == "reconcile-restore" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		report, err := reconcileRestore(ctx, dsn, os.Getenv("GUEST_PROFILE_KEY"), os.Getenv("BOOKING_CLOSURES_URL"))
+		if err != nil {
+			log.Fatal("guest restore reconciliation failed, keep the copy offline")
+		}
+		log.Printf("guest restore reconciled: closures=%d profiles_removed=%d decisions_removed=%d grants_disabled=%d",
+			report.closures, report.profiles, report.decisions, report.disabled)
+		return
+	}
 	if dsn == "" || len(key) < 32 {
 		log.Fatal("GUEST_DATABASE_URL and a service key of at least 32 bytes are required")
 	}
