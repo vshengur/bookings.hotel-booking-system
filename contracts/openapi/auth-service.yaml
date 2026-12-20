@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Hotel Booking Auth Service
-  version: 1.1.0
+  version: 1.2.0
   description: The Gateway strips the /api/auth prefix. Internal services call port 8080 directly.
 servers:
   - url: /api/auth
@@ -40,6 +40,7 @@ paths:
       responses:
         '302': { description: Redirect to frontend with the token }
         '400': { description: Missing code or invalid state }
+        '409': { description: Account cleanup in progress }
         '500': { description: Google exchange or token generation failed }
   /validate-token:
     get:
@@ -72,8 +73,10 @@ paths:
       description: >
         Only the current guest (role guest or the default empty role). No query parameters.
         Maximum body size 64 bytes. The Google account is unaffected.
-        Booking and payment records remain for accounting. On failure repeat the
-        same request to finish cleanup. Earlier steps may already be permanent.
+        Booking and payment records remain for accounting. Once unlinking is confirmed,
+        the session is revoked and unfinished cleanup resumes automatically.
+        A 409 never schedules deletion. On 503 Auth can check the result of an
+        uncertain unlink but cannot initiate another unlink without confirmation.
       requestBody:
         required: true
         content:
@@ -85,6 +88,7 @@ paths:
               properties:
                 confirm: { type: string, enum: ['DELETE'] }
       responses:
+        '202': { description: Session invalidated and cleanup accepted for automatic completion }
         '204': { description: Account deleted and session invalidated }
         '400': { description: Invalid confirmation or query }
         '401': { description: Invalid session }
@@ -98,7 +102,7 @@ paths:
                 required: [code]
                 properties:
                   code: { type: string, enum: [active_booking, unsettled_payment] }
-        '503': { description: Cleanup incomplete or unavailable }
+        '503': { description: Acceptance uncertain or unavailable. Check the account before retrying }
   /users:
     get:
       operationId: getAllUsers
@@ -143,6 +147,7 @@ paths:
         '401': { description: Invalid session }
         '403': { description: Admin required }
         '404': { description: Not found }
+        '409': { description: Account deletion in progress }
     delete:
       summary: Soft delete as admin without cross-service erasure
       responses:
@@ -150,7 +155,7 @@ paths:
         '400': { description: Invalid id }
         '401': { description: Invalid session }
         '403': { description: Admin required }
-        '404': { description: Not found }
+        '404': { description: Not found or pending erasure }
 components:
   securitySchemes:
     bearerAuth:

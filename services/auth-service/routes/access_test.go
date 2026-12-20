@@ -13,9 +13,8 @@ import (
 
 type activeAccount struct{}
 
-func (activeAccount) Active(context.Context, string, string, string) (bool, error) { return true, nil }
-func (activeAccount) Erase(context.Context, string, string, string, func() error) error {
-	panic("unexpected erasure")
+func (activeAccount) Active(context.Context, string, string, string, string, string) (bool, error) {
+	return true, nil
 }
 func TestAccess(t *testing.T) {
 	old := config.AppConfig

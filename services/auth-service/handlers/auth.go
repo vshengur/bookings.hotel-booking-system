@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -54,6 +55,10 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	}
 
 	dbUser, err := h.UserRepo.FindOrCreate(user)
+	if errors.Is(err, repository.ErrPending) {
+		c.JSON(http.StatusConflict, gin.H{"error": "Account deletion in progress"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Unable to save user"})
 		return

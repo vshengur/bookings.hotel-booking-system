@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -63,11 +65,14 @@ func TestAccountErasure(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := gin.New()
-	call := func(method, path, bearer, body string, want int) {
+	call := func(method, path, bearer, body string, want int, scope ...string) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		req.Header.Set("Content-Type", "application/json")
+		if len(scope) > 0 {
+			req.Header.Set("X-Erasure-Scope", scope[0])
+		}
 		result := httptest.NewRecorder()
 		r.ServeHTTP(result, req)
 		if result.Code != want {
@@ -77,12 +82,38 @@ func TestAccountErasure(t *testing.T) {
 	var hosts []string
 	mode := "blocked"
 	client := &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
-		if req.Method != "DELETE" || req.URL.Path != "/internal/guests/me" || req.Header.Get("Authorization") != "Bearer "+token || req.Header.Get("X-Confirm-Erasure") != "DELETE" {
-			t.Fatal("unexpected cleanup request")
-		}
-		call("GET", "/validate-token", token, "", 200)
 		hosts = append(hosts, req.URL.Host)
 		code, body := 204, ""
+		bearer := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		if req.Method == "DELETE" && req.URL.Path == "/internal/guests/me" && req.Header.Get("X-Confirm-Erasure") == "DELETE" {
+			if req.URL.Host == "bookings-service" {
+				if bearer != token {
+					t.Fatal("background unlink attempted")
+				}
+				call("GET", "/validate-token", token, "", 200)
+				if mode == "lost" {
+					return nil, io.ErrUnexpectedEOF
+				}
+			} else {
+				scope := map[string]string{"guest-service:8080": "profile", "notification-service:8080": "notification"}[req.URL.Host]
+				call("GET", "/validate-token", token, "", 401)
+				call("GET", "/validate-token", bearer, "", 401)
+				call("GET", "/validate-token", bearer, "", 401, "closure")
+				call("GET", "/validate-token", bearer, "", 200, scope)
+				call("DELETE", "/me", bearer, "", 401, scope)
+			}
+		} else if req.Method == "GET" && req.URL.String() == "http://bookings-service/internal/guests/me/closure" {
+			call("GET", "/validate-token", bearer, "", 200, "closure")
+			code, body = 200, `{"closed":false}`
+			if mode == "closed" {
+				body = `{"closed":true}`
+			}
+			if mode == "malformed" {
+				body = `{}`
+			}
+		} else {
+			t.Fatal("unexpected request")
+		}
 		if mode == "blocked" {
 			code, body = 409, `{"code":"active_booking"}`
 		}
@@ -91,7 +122,19 @@ func TestAccountErasure(t *testing.T) {
 		}
 		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	setup(r, db, repository.Accounts{DB: db}, client)
+	worker := setup(r, db, repository.Accounts{DB: db}, client)
+	ctx := context.Background()
+	run := func(due, want bool) {
+		t.Helper()
+		if due {
+			if err := db.Exec("UPDATE users SET retry_at=now() WHERE erasure_id<>''").Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if processed, err := worker.ResumeNext(ctx); err != nil || processed != want {
+			t.Fatalf("processed %v, want %v, err %v", processed, want, err)
+		}
+	}
 	const confirmation = `{"confirm":"DELETE"}`
 	call("DELETE", "/me", "invalid", confirmation, 401)
 	call("DELETE", "/me", privileged, confirmation, 403)
@@ -106,17 +149,56 @@ func TestAccountErasure(t *testing.T) {
 	if strings.Join(hosts, ",") != "bookings-service" {
 		t.Fatal(hosts)
 	}
-	mode = "down"
+	run(true, false)
+	mode = "lost"
 	hosts = nil
 	call("DELETE", "/me", token, confirmation, 503)
+	run(false, false)
+	mode = "malformed"
+	run(true, true)
+	mode = "open"
+	run(true, true)
+	run(true, false)
+	call("GET", "/validate-token", token, "", 200)
+	if strings.Join(hosts, ",") != "bookings-service,bookings-service,bookings-service" {
+		t.Fatal(hosts)
+	}
+
+	mode = "down"
+	hosts = nil
+	call("DELETE", "/me", token, confirmation, 202)
 	if strings.Join(hosts, ",") != "bookings-service,notification-service:8080" {
 		t.Fatal(hosts)
 	}
-	call("GET", "/validate-token", token, "", 200)
+	call("GET", "/validate-token", token, "", 401)
+	if _, err := users.FindOrCreate(&models.User{Email: guest.Email}); !errors.Is(err, repository.ErrPending) {
+		t.Fatal("login during cleanup")
+	}
+	if _, err := users.UpdateUser(guest.ID, admin); !errors.Is(err, repository.ErrPending) {
+		t.Fatal("changed owner during cleanup")
+	}
+	if err := users.DeleteUser(guest.ID); err == nil {
+		t.Fatal("lost job on admin delete")
+	}
+	run(false, false)
+	// A competing worker must skip the locked job.
+	if err := db.Exec("UPDATE users SET retry_at=now() WHERE erasure_id<>''").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT id FROM users WHERE erasure_id<>'' FOR UPDATE").Error; err != nil {
+			return err
+		}
+		run(false, false)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	mode = "ok"
 	hosts = nil
-	call("DELETE", "/me", token, confirmation, 204)
-	if strings.Join(hosts, ",") != "bookings-service,notification-service:8080,guest-service:8080" {
+	run(false, true)
+	run(true, false)
+	if strings.Join(hosts, ",") != "notification-service:8080,guest-service:8080" {
 		t.Fatal(hosts)
 	}
 	call("GET", "/validate-token", token, "", 401)
@@ -130,4 +212,25 @@ func TestAccountErasure(t *testing.T) {
 		t.Fatal("reused old subject")
 	}
 	call("GET", "/validate-token", token, "", 401)
+	token, err = utils.GenerateJWT(again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode = "lost"
+	call("DELETE", "/me", token, confirmation, 503)
+	mode = "closed"
+	run(true, true)
+	call("GET", "/validate-token", token, "", 401)
+	run(false, true)
+	run(true, false)
+	fresh, err := users.FindOrCreate(&models.User{Email: guest.Email})
+	if err != nil || fresh.UserID == again.UserID {
+		t.Fatal("closure marker ignored")
+	}
+	token, err = utils.GenerateJWT(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("DELETE", "/me", token, confirmation, 204)
+	run(true, false)
 }

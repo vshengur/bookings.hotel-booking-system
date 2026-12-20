@@ -25,6 +25,19 @@ func GenerateJWT(user *models.User) (string, error) {
 	return token.SignedString([]byte(config.AppConfig.JWTSecret))
 }
 
+// Generate a short-lived credential for one job and one internal operation.
+// The user's original bearer is never stored or refreshed.
+func ErasureJWT(user *models.User, scope string) (string, error) {
+	if config.AppConfig.JWTSecret == "" || user.ErasureID == "" || (user.Role != "" && user.Role != "guest") {
+		return "", errors.New("invalid erasure identity")
+	}
+	claims := jwt.MapClaims{
+		"sub": user.UserID, "email": user.Email, "role": user.Role,
+		"erasure": user.ErasureID, "scope": scope, "exp": time.Now().Add(30 * time.Second).Unix(),
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(config.AppConfig.JWTSecret))
+}
+
 // validateJWT проверяет JWT токен
 func ValidateJWT(tokenString string) (jwt.MapClaims, error) {
 	// Используем секрет из конфигурации

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/gin-gonic/gin"
@@ -33,7 +34,10 @@ func main() {
 
 	// Настройка роутера
 	r := gin.Default()
-	routes.SetupRoutes(r, db)
+	erasure := routes.SetupRoutes(r, db)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go erasure.Run(ctx)
 
 	// Запуск сервера
 	log.Println("Starting server on port 8080")

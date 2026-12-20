@@ -6,17 +6,18 @@ import (
 	"github.com/vshengur/bookings.auth-service/handlers"
 	"github.com/vshengur/bookings.auth-service/repository"
 	"github.com/vshengur/bookings.auth-service/services"
+	"github.com/vshengur/bookings.auth-service/utils"
 	"net/http"
 	"time"
 
 	"gorm.io/gorm"
 )
 
-func SetupRoutes(r *gin.Engine, db *gorm.DB) {
-	setup(r, db, repository.Accounts{DB: db}, &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+func SetupRoutes(r *gin.Engine, db *gorm.DB) services.Erasure {
+	return setup(r, db, repository.Accounts{DB: db}, &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 }
 
-func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *http.Client) {
+func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *http.Client) services.Erasure {
 	userRepo := repository.NewUserRepository(db)
 
 	authHandler := handlers.AuthHandler{
@@ -49,7 +50,8 @@ func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *h
 
 	private := r.Group("", tokenHandler.Authenticate)
 	private.GET("/validate-token", tokenHandler.ValidateToken)
-	account := handlers.AccountHandler{Accounts: accounts, Client: client}
+	erasure := services.Erasure{Accounts: repository.Accounts{DB: db}, Client: client, Sign: utils.ErasureJWT}
+	account := handlers.AccountHandler{Erasure: erasure}
 	private.DELETE("/me", account.Erase)
 	admin := private.Group("", func(c *gin.Context) {
 		claims := c.MustGet("claims").(map[string]any)
@@ -64,4 +66,5 @@ func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *h
 	admin.POST("/users", userHandler.CreateUser)
 	admin.PUT("/users/:id", userHandler.UpdateUser)
 	admin.DELETE("/users/:id", userHandler.DeleteUser)
+	return erasure
 }

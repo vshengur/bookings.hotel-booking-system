@@ -29,6 +29,9 @@ func (r *userRepository) FindByEmail(email string) (*models.User, error) {
 func (r *userRepository) FindOrCreate(user *models.User) (*models.User, error) {
 	existing, err := r.FindByEmail(user.Email)
 	if err == nil {
+		if existing.ErasurePhase == Cleanup {
+			return nil, ErrPending
+		}
 		return existing, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -63,17 +66,17 @@ func (r *userRepository) UpdateUser(id uint, updated *models.User) (*models.User
 		return nil, err
 	}
 	user.Email, user.FullName, user.Role = updated.Email, updated.FullName, updated.Role
-	updatedRow := r.db.Model(user).Select("email", "full_name", "role").Updates(user)
+	updatedRow := r.db.Model(user).Where("erasure_id = ''").Select("email", "full_name", "role").Updates(user)
 	if updatedRow.Error != nil {
 		return nil, updatedRow.Error
 	}
 	if updatedRow.RowsAffected != 1 {
-		return nil, gorm.ErrRecordNotFound
+		return nil, ErrPending
 	}
 	return user, nil
 }
 func (r *userRepository) DeleteUser(id uint) error {
-	result := r.db.Delete(&models.User{}, id)
+	result := r.db.Where("erasure_id = ''").Delete(&models.User{}, id)
 	if result.Error != nil {
 		return result.Error
 	}

@@ -6,12 +6,12 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/vshengur/bookings.auth-service/repository"
 	"github.com/vshengur/bookings.auth-service/utils"
 )
 
 type AccountStore interface {
-	Active(context.Context, string, string, string) (bool, error)
-	Erase(context.Context, string, string, string, func() error) error
+	Active(context.Context, string, string, string, string, string) (bool, error)
 }
 
 type TokenHandler struct{ Accounts AccountStore }
@@ -35,7 +35,25 @@ func (h TokenHandler) Authenticate(c *gin.Context) {
 		c.AbortWithStatus(401)
 		return
 	}
-	active, err := h.Accounts.Active(c.Request.Context(), sub, email, role)
+	job, phase := "", ""
+	if id, internal := claims["erasure"]; internal {
+		job, _ = id.(string)
+		scope, _ := claims["scope"].(string)
+		if c.FullPath() != "/validate-token" || job == "" || c.GetHeader("X-Erasure-Scope") != scope || (role != "" && role != "guest") {
+			c.AbortWithStatus(401)
+			return
+		}
+		switch scope {
+		case "closure":
+			phase = repository.Verify
+		case "notification", "profile":
+			phase = repository.Cleanup
+		default:
+			c.AbortWithStatus(401)
+			return
+		}
+	}
+	active, err := h.Accounts.Active(c.Request.Context(), sub, email, role, job, phase)
 	if err != nil {
 		c.AbortWithStatus(503)
 		return

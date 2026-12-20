@@ -56,7 +56,7 @@ try {
     Invoke-TestSql guests "INSERT INTO guests(id,first_name,last_name,email,created_at,updated_at) VALUES ('$owner','Test','Guest','test@example.invalid',now(),now())"
     $null = Start-ErasureFixture guest-service @('-e',"GUEST_DATABASE_URL=postgres://postgres:${password}@postgres:5432/guests?sslmode=disable",
         '-e',"GUEST_PROFILE_KEY=$profileKey",'-e',"GUEST_SERVICE_KEY=$key","hotel-booking/guest-service:$Tag")
-    $null = Start-ErasureFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
+    $auth = Start-ErasureFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
         '-e',"DB_PASSWORD=$password",'-e',"JWT_SECRET=$jwt","hotel-booking/auth-service:$Tag")
     Wait-ErasureFixture 'auth schema' { (Invoke-TestSql auth_test "SELECT to_regclass('users') IS NOT NULL") -eq 't' }
     Wait-ErasureFixture 'auth listener' {
@@ -75,7 +75,7 @@ try {
     $connection = "Host=postgres;Username=postgres;Password=$password;Database="
     $options = @('-e','RabbitMq__Host=rabbitmq','-e','RabbitMq__Username=booking','-e',"RabbitMq__Password=$password",
         '-e',"BOOKING_SERVICE_KEY=$key",'-e',"GUEST_SERVICE_KEY=$key")
-    $null = Start-ErasureFixture bookings-service ($options + @('-e',"ConnectionStrings__Postgres=${connection}postgres",
+    $bookings = Start-ErasureFixture bookings-service ($options + @('-e',"ConnectionStrings__Postgres=${connection}postgres",
         '-e','ConnectionStrings__Mongo=mongodb://mongodb','-e','PaymentService__Url=http://payment-service:80',
         '-e','ASPNETCORE_URLS=http://+:80',"hotel-booking/bookings-service:$Tag"))
     $null = Start-ErasureFixture payment-service ($options + @('-e',"ConnectionStrings__Db=${connection}payment",
@@ -99,14 +99,31 @@ try {
     Test-ErasureRequest DELETE /me 409 $body
     if ((Invoke-TestSql postgres "SELECT count(*) FROM bookings WHERE guest_id='$owner'") -ne '1') { throw 'Unexpected early unlink' }
     Invoke-TestSql payment "UPDATE payment_intents SET status='refunded' WHERE booking_id='$booking'"
-    docker stop -t 5 $inbox | Out-Null
+    if ((Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE retry_at IS NOT NULL") -ne '0') { throw 'Rejected request still queued' }
+    # No unlink while Booking is unreachable. A failed attempt must only probe for a marker.
+    docker stop -t 5 $bookings | Out-Null
     Test-ErasureRequest DELETE /me 503 $body
+    docker start $bookings | Out-Null
+    Wait-ErasureFixture 'verification without an unlink' {
+        (Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE user_id='$owner' AND retry_at IS NULL AND erasure_id=''") -eq '1'
+    }
+    if ((Invoke-TestSql postgres "SELECT count(*) FROM bookings WHERE guest_id='$owner'") -ne '1') { throw 'Worker initiated an unlink' }
     Test-ErasureRequest GET /validate-token 200
+    docker stop -t 5 $inbox | Out-Null
+    Test-ErasureRequest DELETE /me 202 $body
+    Test-ErasureRequest GET /validate-token 401
+    if ((Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE user_id='$owner' AND erasure_phase='cleanup' AND retry_at IS NOT NULL") -ne '1') { throw 'Missing durable cleanup job' }
+    docker restart -t 0 $auth | Out-Null
+    Wait-ErasureFixture 'automatic retry after Auth restart' {
+        (Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE user_id='$owner' AND attempts>=2") -eq '1'
+    }
     docker start $inbox | Out-Null
     Wait-ErasureFixture 'notification restart' {
         try { docker exec $pg wget -qO- http://notification-service:8080/health *> $null; return $true } catch { return $false }
     }
-    Test-ErasureRequest DELETE /me 204 $body
+    Wait-ErasureFixture 'automatic cleanup without another DELETE' {
+        (Invoke-TestSql auth_test "SELECT count(*) FROM users WHERE user_id='$owner'") -eq '0'
+    }
     Test-ErasureRequest GET /validate-token 401
     foreach ($item in @(
         @{db='auth_test';sql="SELECT count(*) FROM users WHERE user_id='$owner'";want='0'},
@@ -117,7 +134,7 @@ try {
     )) {
         if ((Invoke-TestSql $item.db $item.sql) -ne $item.want) { throw "Unexpected final state in $($item.db)" }
     }
-    Write-Host 'PASS erasure after retry, session revoked, profile and inbox removed, booking unlinked and refund retained.'
+    Write-Host 'PASS automatic erasure after Auth restart without another DELETE, session revoked, profile and inbox removed, booking unlinked and refund retained.'
 } finally {
     foreach ($container in $containers) { docker rm -fv $container | Out-Null }
     docker network rm $networkId | Out-Null

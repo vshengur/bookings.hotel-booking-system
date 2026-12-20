@@ -21,6 +21,8 @@ func ConnectDB() *gorm.DB {
 	}
 
 	log.Println("Database connected successfully!")
-	db.AutoMigrate(&models.User{})
+	if err := db.AutoMigrate(&models.User{}); err != nil {
+		log.Fatal("Auth migration failed: ", err)
+	}
 	return db
 }
