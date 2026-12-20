@@ -98,8 +98,8 @@ export default function LocalCheck() {
       await expectError(lookupGuest(owner), 403);
       log('Access to another guest profile rejected (403)');
       await expectError(getMyBookings(owner), 403);
-      await expectError(getBooking(target), 404);
-      await expectError(createPaymentIntent(target), 403);
+      await expectError(getBooking(target, true), 404);
+      await expectError(createPaymentIntent(target, true), 403);
       await expectError(cancelBooking(target, 'PoC isolation check'), 404);
       if ((await getBookingNotices()).some(n => n.bookingId === target)) throw new Error('Foreign notice visible');
       log('PASS · Another guest cannot list, read, pay or cancel this booking (403, 404, 403, 404)');
@@ -162,6 +162,13 @@ export default function LocalCheck() {
     }
     await reserve(paid);
     await pay(paid, true);
+    async function checkContact() {
+      const [details, intent] = await Promise.all([getBooking(paid.bookingId, true), createPaymentIntent(paid.bookingId, true)]);
+      if (details.guestContact !== 'found' || intent.guestContact !== 'found') {
+        throw new Error('Guest contact lookup failed in booking or payment');
+      }
+      log('Booking and payment verified the guest contact via gRPC');
+    }
     const confirmation = await requireNotice(paid.bookingId, 'Confirmed');
     await markNoticeRead(confirmation.id);
     if (!(await getBookingNotices()).find(n => n.id === confirmation.id)?.readAt) throw new Error('Read receipt missing');
@@ -213,10 +220,12 @@ export default function LocalCheck() {
       await waitForIntent(race, outcome);
       await availability(race, true);
       await requireNotice(race.bookingId, 'Cancelled');
+      await checkContact();
       setShare(location.origin + '/poc-check#' + guestId + '/' + paid.bookingId);
       log('PASS · Concurrent payment and cancellation · ' + outcome + ' · room available');
       return;
     }
+    await checkContact();
     log('Waiting for expiry · ' + new Date(hold.paymentExpiresAt).toLocaleTimeString());
     while (true) {
       const { status } = await getBooking(unpaid.bookingId);

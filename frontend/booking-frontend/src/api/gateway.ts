@@ -206,8 +206,8 @@ export function createBooking(payload: CreateBookingPayload): Promise<{ bookingI
   return request('/api/booking', { method: 'POST', body: JSON.stringify(payload) });
 }
 
-export function getBooking(id: string): Promise<Booking> {
-  return request(`/api/booking/${id}`);
+export function getBooking(id: string, includeContact = false): Promise<Booking> {
+  return request(`/api/booking/${id}${includeContact ? '?includeContact=true' : ''}`);
 }
 
 export function cancelBooking(id: string, reason?: string): Promise<void> {
@@ -224,8 +224,8 @@ export function getMyBookings(guestId: string, page = 1): Promise<Booking[]> {
 
 // ── Payment ────────────────────────────────────────────────────────────────
 
-export function createPaymentIntent(bookingId: string): Promise<PaymentIntentResponse> {
-  return request('/payment/intent', {
+export function createPaymentIntent(bookingId: string, includeContact = false): Promise<PaymentIntentResponse> {
+  return request(includeContact ? '/payment/intent?includeContact=true' : '/payment/intent', {
     method: 'POST',
     body: JSON.stringify({ bookingId }),
   });

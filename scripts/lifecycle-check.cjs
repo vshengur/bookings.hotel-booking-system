@@ -39,6 +39,9 @@ async function main(){
   const subject=async t=>(await check('/api/auth/validate-token',t)).claims.sub;
   const guestId=await subject(a);
   assert.notEqual(guestId,await subject(b));
+  const profile=await call('/api/guests/me',a);
+  assert.ok([200,404].includes(profile.code),'Could not determine guest profile status');
+  const expectedContact=profile.code===200?'found':'missing';
   const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
   const start=40+Math.floor(Math.random()*250);
   const checkIn=day(start),checkOut=day(start+2);
@@ -108,9 +111,9 @@ async function main(){
   const begin=Date.now();
   if (!process.argv.includes("--quick")) {
     await create(unpaid);
-    await check(path(unpaid),b,null,404);
+    await check(path(unpaid)+'?includeContact=true',b,null,404);
     await check(path(unpaid)+'/cancel',b,{},404);
-    await check('/payment/intent',b,{bookingId:unpaid.bookingId},403);
+    await check('/payment/intent?includeContact=true',b,{bookingId:unpaid.bookingId},403);
     await create(paid);
     await pay(paid,'success');
     await wait(paid,'Confirmed');
@@ -122,6 +125,15 @@ async function main(){
   await wait(failed,'Failed');
   await checkNotice(failed,'Failed');
   assert.equal(await available(failed),true);
+  const details=await check(path(failed)+'?includeContact=true',a);
+  const intent=await check('/payment/intent?includeContact=true',a,{bookingId:failed.bookingId});
+  for(const result of [details,intent]){
+    assert.ok(result.guestContact===expectedContact,'Unexpected contact status');
+    assert.ok(!JSON.stringify(result).includes('@'),'Contact address in response');
+  }
+  await check(path(failed)+'?includeContact=true',b,null,404);
+  await check('/payment/intent?includeContact=true',b,{bookingId:failed.bookingId},403);
+  console.log('Guest contact status and access checks passed');
   const candidates=[make(3),make(3)];
   const results=await Promise.all(candidates.map(x=>call('/api/booking',a,x)));
   assert.deepEqual(results.map(r=>r.code).sort(),[202,409]);

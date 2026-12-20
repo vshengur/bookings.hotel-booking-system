@@ -83,7 +83,10 @@ export type BookingStatus =
   | 'Failed'
   | 'Expired';
 
+export type GuestContact = 'found' | 'missing' | 'invalid' | 'unavailable' | 'disabled';
+
 export interface Booking {
+  guestContact?: GuestContact;
   id: string;
   guestId: string;
   checkIn: string;
@@ -96,6 +99,8 @@ export interface Booking {
 }
 
 export interface PaymentIntentResponse {
+  bookingId: string;
+  guestContact?: GuestContact;
   intentId: string;
   pspRedirectUrl: string;
   status: string;

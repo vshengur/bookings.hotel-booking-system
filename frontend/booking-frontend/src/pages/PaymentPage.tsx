@@ -2,18 +2,19 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { createPaymentIntent, simulatePaymentSuccess, getBooking, type TestPaymentScenario } from '../api/gateway';
 import PaymentTimer from '../components/PaymentTimer';
-import type { Booking } from '../types';
+import GuestContactStatus from '../components/GuestContactStatus';
+import type { Booking, PaymentIntentResponse } from '../types';
 
-async function fetchIntentWithRetry(bookingId: string, signal: AbortSignal): Promise<string> {
+async function fetchIntentWithRetry(bookingId: string, signal: AbortSignal): Promise<PaymentIntentResponse> {
   for (let attempt = 0; attempt < 30; attempt++) {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     let res: Awaited<ReturnType<typeof createPaymentIntent>> | undefined;
     try {
-      res = await createPaymentIntent(bookingId);
+      res = await createPaymentIntent(bookingId, true);
     } catch (err) {
       if (attempt === 29) throw err;
     }
-    if (res?.status === 'created') return res.intentId;
+    if (res?.status === 'created') return res;
     if (res?.status === 'failed') throw new Error('Payment provider could not prepare the payment.');
     if (attempt === 29) throw new Error('Payment is still being prepared. Please try again later.');
     await new Promise(r => setTimeout(r, 1000));
@@ -28,7 +29,7 @@ export default function PaymentPage() {
   const total: string = location.state?.total ?? '—';
 
   const [booking, setBooking]           = useState<Booking | null>(null);
-  const [intentId, setIntentId]         = useState('');
+  const [intent, setIntent]             = useState<PaymentIntentResponse>();
   const [loadingIntent, setLoadingIntent] = useState(true);
   const [loadingPay, setLoadingPay]     = useState(false);
   const [error, setError]               = useState('');
@@ -42,16 +43,16 @@ export default function PaymentPage() {
     const controller = new AbortController();
 
     getBooking(bookingId)
-      .then(setBooking)
+      .then(result => { if (!controller.signal.aborted) setBooking(result); })
       .catch(() => { /* non-critical, timer just won't show */ });
 
     fetchIntentWithRetry(bookingId, controller.signal)
-      .then(id => setIntentId(id))
+      .then(result => { if (!controller.signal.aborted) setIntent(result); })
       .catch(err => {
-        if ((err as DOMException).name !== 'AbortError')
+        if (!controller.signal.aborted && (err as DOMException).name !== 'AbortError')
           setError(err instanceof Error ? err.message : 'Failed to load payment intent');
       })
-      .finally(() => setLoadingIntent(false));
+      .finally(() => { if (!controller.signal.aborted) setLoadingIntent(false); });
 
     return () => controller.abort();
   }, [bookingId]);
@@ -100,14 +101,17 @@ export default function PaymentPage() {
       <div className="booking-summary">
         <p><strong>Booking ID:</strong> {bookingId}</p>
         <p><strong>Amount due:</strong> {total} {location.state?.currency ?? "EUR"}</p>
-        {intentId && <p><strong>Payment intent:</strong> {intentId}</p>}
+        {intent?.bookingId === bookingId && intent && <>
+          <p><strong>Payment intent:</strong> {intent.intentId}</p>
+          <GuestContactStatus status={intent.guestContact} />
+        </>}
       </div>
 
       {loadingIntent && <p className="hint">Creating payment intent…</p>}
       {error && <p className="error">{error}</p>}
       {paymentMessage && <p className="error" role="alert">{paymentMessage}</p>}
 
-      {!loadingIntent && !error && !expired && (
+      {!loadingIntent && !error && !expired && intent && intent.bookingId === bookingId && (
         <div className="test-card">
           <h3>Test mode</h3>
           <label>Test card scenario{' '}

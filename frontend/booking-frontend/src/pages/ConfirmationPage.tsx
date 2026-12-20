@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getBooking, cancelBooking } from '../api/gateway';
 import PaymentTimer from '../components/PaymentTimer';
+import GuestContactStatus from '../components/GuestContactStatus';
 import type { Booking, BookingStatus } from '../types';
 
 const STATUS_LABEL: Record<BookingStatus, string> = {
@@ -41,10 +42,11 @@ export default function ConfirmationPage() {
     async function fetchStatus() {
       const request = ++sequence;
       try {
-        const b = await getBooking(bookingId!);
+        const b = await getBooking(bookingId!, request === 1);
         if (request !== sequence) return;
         setError('');
-        setBooking(b);
+        setBooking(previous => previous?.id === b.id && !b.guestContact
+          ? { ...b, guestContact: previous.guestContact } : b);
         setLoading(false);
         if (!PENDING_STATUSES.has(b.status)) stopPolling();
       } catch (err: unknown) {
@@ -72,7 +74,7 @@ export default function ConfirmationPage() {
     try {
       await cancelBooking(bookingId, 'Cancelled by user');
       // Refresh booking status
-      const updated = await getBooking(bookingId);
+      const updated = await getBooking(bookingId, true);
       setBooking(updated);
       setConfirmCancel(false);
     } catch (err: unknown) {
@@ -101,6 +103,7 @@ export default function ConfirmationPage() {
             </p>
             {booking.status === 'Failed' && location.state?.paymentReason && <p className="error">{location.state.paymentReason}</p>}
             <p><strong>Booking ID:</strong> {booking.id}</p>
+            <GuestContactStatus status={booking.guestContact} />
             <p><strong>Check-in:</strong>  {booking.checkIn}</p>
             <p><strong>Check-out:</strong> {booking.checkOut}</p>
             <p><strong>Total:</strong>     {booking.totalPrice}</p>
