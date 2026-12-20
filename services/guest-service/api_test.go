@@ -98,6 +98,7 @@ func TestProfile(t *testing.T) {
 	router := a.router()
 	request := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -150,6 +151,62 @@ func TestProfile(t *testing.T) {
 		saved.Email != "owner@guest.test" || saved.Address.City != "Paris" || saved.DateOfBirth == nil || *saved.DateOfBirth != "2000-02-29" {
 		t.Fatalf("wrong saved profile %s: %v", profile, err)
 	}
+	const consent = me + "/consents/room-order"
+	const allow = `{"version":1,"revision":0,"granted":true}`
+	const withdraw = `{"version":1,"revision":1,"granted":false}`
+	t.Run("consent", func(t *testing.T) {
+		for _, method := range []string{"GET", "PUT"} {
+			check(401, method, consent, "", allow)
+			check(400, method, consent+"?guestId="+owner.String(), "admin", allow)
+		}
+		initial := check(200, "GET", consent, "owner", "")
+		if !strings.Contains(initial, `"granted":false`) || !strings.Contains(initial, `"changedAt":null`) {
+			t.Fatal(initial)
+		}
+		for _, bad := range []string{`{}`, allow + allow, `{"version":1,"revision":0}`, `{"version":1,"granted":true}`,
+			`{"version":1,"revision":0,"granted":false,"granted":true}`, `{"version":1,"revision":0,"Granted":true}`,
+			strings.TrimSuffix(allow, "}") + `,"guestId":"other"}`, strings.Repeat(" ", 520) + allow} {
+			check(400, "PUT", consent, "owner", bad)
+		}
+		check(409, "PUT", consent, "owner", strings.Replace(allow, "1", "2", 1))
+		results := make(chan int, 2)
+		for i := 0; i < 2; i++ {
+			go func() { results <- request("PUT", consent, "owner", allow).Code }()
+		}
+		first, second := <-results, <-results
+		if !(first == 200 && second == 409 || first == 409 && second == 200) {
+			t.Fatal(first, second)
+		}
+		if check(200, "GET", consent, "admin", "") != initial {
+			t.Fatal("cross-account consent")
+		}
+		again := check(200, "PUT", consent, "owner", `{"version":1,"revision":1,"granted":true}`)
+		if !strings.Contains(again, `"revision":1`) {
+			t.Fatal(again)
+		}
+		check(200, "PUT", consent, "owner", withdraw)
+		check(409, "PUT", consent, "owner", allow)
+		history, err := s.decisions(s.db, owner, false)
+		if err != nil || len(history) != 2 || !history[0].Granted || history[1].Granted || history[1].ChangedAt == nil {
+			t.Fatal(history, err)
+		}
+		if currentDecision([]decision{{Version: 2, Granted: true}}).Granted {
+			t.Fatal("reused another version")
+		}
+		var raw []byte
+		if err := s.db.Raw("SELECT payload FROM room_order_decisions WHERE owner=? AND revision=1", owner).Row().Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte("granted")) {
+			t.Fatal("plaintext consent")
+		}
+		if _, err := s.box.Open(nil, nil, raw, decisionKey(other, 1)); err == nil {
+			t.Fatal("decision owner mismatch accepted")
+		}
+		if _, err := s.box.Open(nil, nil, raw, decisionKey(owner, 2)); err == nil {
+			t.Fatal("decision revision mismatch accepted")
+		}
+	})
 	t.Run("export", func(t *testing.T) {
 		realClient := a.client
 		defer func() { a.client = realClient }()
@@ -193,12 +250,15 @@ func TestProfile(t *testing.T) {
 			t.Fatal("invalid export or unexpected fields")
 		}
 		var file struct {
-			Profile      Guest
-			Bookings     []stay
-			Payments     []payment
-			EmailEnabled *bool
+			Profile          Guest
+			Bookings         []stay
+			Payments         []payment
+			EmailEnabled     *bool
+			RoomOrderConsent decision
+			ConsentHistory   []decision
 		}
 		if json.Unmarshal(w.Body.Bytes(), &file) != nil || file.Profile.ID != owner || file.Profile.Address.City != "Paris" ||
+			len(file.ConsentHistory) != 2 || file.RoomOrderConsent.Revision != 2 || file.RoomOrderConsent.Granted ||
 			len(file.Bookings) != 1 || file.Bookings[0].ID != bookingID || len(file.Payments) != 1 || file.Payments[0].AmountMinor != 1995 || file.EmailEnabled == nil || *file.EmailEnabled {
 			t.Fatal("incomplete export")
 		}
@@ -235,6 +295,7 @@ func TestProfile(t *testing.T) {
 	}
 	t.Run("erasure", func(t *testing.T) {
 		const path = "/internal/guests/me"
+		check(200, "PUT", consent, "other", allow)
 		check(201, "POST", base, "other", body)
 		check(401, "DELETE", path, "", "")
 		check(400, "DELETE", path, "other", "no-confirmation")
@@ -245,6 +306,10 @@ func TestProfile(t *testing.T) {
 		check(204, "DELETE", path, "other", "")
 		check(404, "GET", me, "other", "")
 		check(410, "POST", base, "other", body)
+		check(410, "PUT", consent, "other", allow)
+		if history, err := s.decisions(s.db, other, false); err != nil || len(history) != 0 {
+			t.Fatal("history survived erasure")
+		}
 		check(404, "PUT", me, "other", edit)
 		check(200, "GET", me, "owner", "")
 	})

@@ -43,6 +43,9 @@ func (s store) erase(ctx context.Context, id uuid.UUID) error {
 		if err := tx.Exec("INSERT INTO closed_guests VALUES (sha256(uuid_send(?::uuid))) ON CONFLICT DO NOTHING", id).Error; err != nil {
 			return err
 		}
+		if err := tx.Exec("DELETE FROM room_order_decisions WHERE owner = ?", id).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&storedGuest{}, "id = ?", id).Error
 	})
 }

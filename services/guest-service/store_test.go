@@ -43,6 +43,10 @@ func TestRestoredProfiles(t *testing.T) {
 	if err != nil || g.Email != "owner@guest.test" || g.FirstName != "A" || g.LastName != "Guest" {
 		t.Fatal("restored profile mismatch")
 	}
+	history, err := s.decisions(s.db, g.ID, false)
+	if err != nil || len(history) != 2 || currentDecision(history).Granted {
+		t.Fatal("restored choice mismatch")
+	}
 }
 
 func TestPrivateFields(t *testing.T) {

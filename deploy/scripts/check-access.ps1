@@ -24,7 +24,7 @@ if ($CheckGuest) {
     $anonymous = Invoke-WebRequest @request -Uri "$base/api/auth/me" -Method Delete -Body '{}' -ContentType 'application/json'
     if ($anonymous.StatusCode -ne 401) { throw 'Expected 401 for anonymous account deletion.' }
     Write-Host 'PASS anonymous DELETE /api/auth/me returned 401.'
-    foreach ($route in 'GET /me','GET /00000000-0000-0000-0000-000000000001','POST','PUT /me') {
+    foreach ($route in 'GET /me','GET /me/consents/room-order','PUT /me/consents/room-order','GET /00000000-0000-0000-0000-000000000001','POST','PUT /me') {
         $method, $suffix = $route -split ' '
         $body = if ($method -ne 'GET') { @{Body='{}'; ContentType='application/json'} } else { @{} }
         $response = Invoke-WebRequest @request @body -Uri "$base/api/guests$suffix" -Method $method

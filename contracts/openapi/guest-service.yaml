@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Guest profiles
-  version: 1.2.0
+  version: 1.3.0
 security:
   - bearer: []
 paths:
@@ -35,6 +35,35 @@ paths:
         '401': { description: Invalid session }
         '404': { description: Profile does not exist }
         '503': { description: Dependency unavailable }
+  /api/guests/me/consents/room-order:
+    get:
+      summary: Read my choice to use saved preferences for room ordering
+      responses:
+        '200': { $ref: '#/components/responses/RoomOrderDecision' }
+        '400': { description: Query parameters are not accepted }
+        '401': { description: Valid session required }
+        '503': { description: Dependency unavailable }
+    put:
+      summary: Grant or withdraw room ordering for the authenticated subject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, revision, granted]
+              properties:
+                version: { type: integer, minimum: 1, description: Purpose version returned by GET }
+                revision: { type: integer, format: int64, minimum: 0, description: Last observed revision }
+                granted: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/RoomOrderDecision' }
+        '400': { description: Invalid JSON, body over 512 bytes or unexpected parameters }
+        '401': { description: Valid session required }
+        '409': { description: Stale version or revision. Read the current choice before deciding again. }
+        '410': { description: Guest closed }
+        '503': { description: Dependency unavailable }
   /api/guests/me/export:
     get:
       summary: Download the current subject's data as JSON
@@ -51,8 +80,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [version, exportedAt, account, profile, bookings, payments, notifications, emailEnabled]
+                required: [version, exportedAt, account, profile, bookings, payments, notifications, emailEnabled, roomOrderConsent, consentHistory]
                 properties:
+                  roomOrderConsent: { $ref: '#/components/schemas/RoomOrderDecision' }
+                  consentHistory:
+                    type: array
+                    description: All changes in ascending revision order
+                    items: { $ref: '#/components/schemas/RoomOrderDecision' }
                   version: { type: integer, enum: [1] }
                   exportedAt: { type: string, format: date-time }
                   account:
@@ -144,12 +178,26 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Profile' }
   responses:
+    RoomOrderDecision:
+      description: Current choice. Defaults to off with revision zero before the first change.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RoomOrderDecision' }
     Guest:
       description: Guest profile, identified by the authenticated subject
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Profile' }
   schemas:
+    RoomOrderDecision:
+      type: object
+      required: [purpose, version, revision, granted, changedAt]
+      properties:
+        purpose: { type: string, enum: [room-order] }
+        version: { type: integer, minimum: 1 }
+        revision: { type: integer, format: int64, minimum: 0 }
+        granted: { type: boolean }
+        changedAt: { type: string, format: date-time, nullable: true }
     Profile:
       type: object
       additionalProperties: false

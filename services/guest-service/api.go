@@ -173,6 +173,8 @@ func (a *api) router() *gin.Engine {
 	group.POST("", a.write)
 	group.GET("/me", a.read)
 	group.GET("/me/export", a.export)
+	group.GET("/me/consents/room-order", a.roomOrder)
+	group.PUT("/me/consents/room-order", a.roomOrder)
 	group.PUT("/me", a.write)
 	group.GET("/:id", a.read)
 	return router

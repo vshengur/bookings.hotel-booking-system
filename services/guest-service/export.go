@@ -96,6 +96,11 @@ func (a *api) export(c *gin.Context) {
 		c.Status(503)
 		return
 	}
+	history, err := a.profiles.decisions(a.profiles.db.WithContext(ctx), owner, false)
+	if err != nil {
+		c.Status(503)
+		return
+	}
 	var stays staysExport
 	var inbox inboxExport
 	bearer := c.GetHeader("Authorization")
@@ -112,6 +117,7 @@ func (a *api) export(c *gin.Context) {
 		"version": 1, "exportedAt": time.Now().UTC(),
 		"account": gin.H{"id": owner, "email": claims.Email, "name": claims.Name, "role": claims.Role},
 		"profile": profile, "bookings": stays.Bookings, "payments": stays.Payments,
+		"roomOrderConsent": currentDecision(history), "consentHistory": history,
 		"emailEnabled": *inbox.EmailEnabled, "notifications": inbox.Notifications,
 	})
 }

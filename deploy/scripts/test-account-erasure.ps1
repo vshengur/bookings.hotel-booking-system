@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
     [ValidatePattern('^[\w.-]+$')][string]$PaymentTag = $Tag,
+    [ValidatePattern('^[\w.-]+$')][string]$GuestTag = $Tag,
     [ValidatePattern('^[\w.-]+$')][string]$NotificationTag = $Tag
 )
 # Standalone disposable services. No exposed ports, existing secrets, accounts or volumes.
@@ -33,10 +34,11 @@ function Wait-ErasureFixture([string]$Name, [scriptblock]$Test) {
 function ConvertTo-TestBase64Url([byte[]]$Bytes) {
     [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
 }
-function Test-ErasureRequest([string]$Method,[string]$Path,[int]$Expected,[string]$Body='') {
-    $request = "$Method $Path HTTP/1.1`r`nHost: auth-service`r`nConnection: close`r`nAuthorization: Bearer $token`r`nContent-Type: application/json`r`nContent-Length: $($Body.Length)`r`n`r`n$Body"
+function Test-ErasureRequest([string]$Method,[string]$Path,[int]$Expected,[string]$Body='',[switch]$Guest) {
+    $service = if ($Guest) { 'guest-service' } else { 'auth-service' }
+    $request = "$Method $Path HTTP/1.1`r`nHost: $service`r`nConnection: close`r`nAuthorization: Bearer $token`r`nContent-Type: application/json`r`nContent-Length: $($Body.Length)`r`n`r`n$Body"
     # Only the status line leaves the fixture. The ephemeral token travels over stdin.
-    $line = $request | docker exec -i $pg bash -c 'exec 3<>/dev/tcp/auth-service/8080; cat >&3; head -1 <&3'
+    $line = $request | docker exec -i $pg bash -c 'exec 3<>/dev/tcp/"$1"/8080; cat >&3; head -1 <&3' _ $service
     if ($line -notlike "HTTP/1.1 $Expected *") { throw "Expected $Expected, received $line" }
     Write-Host "PASS $Method $Path $Expected"
 }
@@ -56,7 +58,7 @@ try {
     Invoke-TestSql guests (Get-Content "$PSScriptRoot/../../services/guest-service/migrations/001_guests.sql" -Raw)
     Invoke-TestSql guests "INSERT INTO guests(id,first_name,last_name,email,created_at,updated_at) VALUES ('$owner','Test','Guest','test@example.invalid',now(),now())"
     $null = Start-ErasureFixture guest-service @('-e',"GUEST_DATABASE_URL=postgres://postgres:${password}@postgres:5432/guests?sslmode=disable",
-        '-e',"GUEST_PROFILE_KEY=$profileKey",'-e',"GUEST_SERVICE_KEY=$key","hotel-booking/guest-service:$Tag")
+        '-e',"GUEST_PROFILE_KEY=$profileKey",'-e',"GUEST_SERVICE_KEY=$key","hotel-booking/guest-service:$GuestTag")
     $auth = Start-ErasureFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
         '-e',"DB_PASSWORD=$password",'-e',"JWT_SECRET=$jwt","hotel-booking/auth-service:$Tag")
     Wait-ErasureFixture 'auth schema' { (Invoke-TestSql auth_test "SELECT to_regclass('users') IS NOT NULL") -eq 't' }
@@ -88,6 +90,11 @@ try {
             docker exec $pg bash -ec 'for p in bookings-service/80 payment-service/80 notification-service/8080 guest-service/8080; do : >/dev/tcp/$p; done' 2>$null
             return $true
         } catch { return $false }
+    }
+    Test-ErasureRequest PUT /api/guests/me/consents/room-order 200 '{"version":1,"revision":0,"granted":true}' -Guest
+    Test-ErasureRequest GET /api/guests/me/export 200 -Guest
+    if ((Invoke-TestSql guests "SELECT count(*) FROM room_order_decisions WHERE owner='$owner'") -ne '1') {
+        throw 'Consent was not recorded'
     }
     Invoke-TestSql postgres "INSERT INTO bookings (id,guest_id,check_in_date,check_out_date,created_at_utc,status)
         VALUES ('$booking','$owner',current_date+2,current_date+3,now(),'Confirmed')"
@@ -141,6 +148,7 @@ try {
     foreach ($item in @(
         @{db='auth_test';sql="SELECT count(*) FROM users WHERE user_id='$owner'";want='0'},
         @{db='guests';sql="SELECT count(*) FROM guests WHERE id='$owner'";want='0'},
+        @{db='guests';sql="SELECT count(*) FROM room_order_decisions WHERE owner='$owner'";want='0'},
         @{db='notifications';sql="SELECT count(*) FROM booking_notifications WHERE guest_id='$owner'";want='0'},
         @{db='postgres';sql="SELECT count(*) FROM bookings WHERE id='$booking' AND guest_id<>'$owner' AND status='Cancelled'";want='1'},
         @{db='payment';sql="SELECT count(*) FROM payment_intents WHERE booking_id='$booking' AND amount=1234 AND status='refunded'";want='1'}
