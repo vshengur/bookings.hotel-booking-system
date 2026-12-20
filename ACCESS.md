@@ -9,6 +9,9 @@
 | GET /api/auth/validate-token, /api/auth/validate-admin | Валидный Bearer, для второго только admin |
 | GET /api/auth/health | Публичный в PoC, перед публикацией закрыть |
 | POST /api/guests, GET и PUT /api/guests/me | В Compose и начиная с чарта 0.4.0 только владелец. ID и email определяет auth-service. В теле запроса эти поля запрещены |
+| GET /api/guests/me/export | Только текущий пользователь, включая admin. Параметры запроса запрещены. Ответ JSON с no-store |
+| GET /internal/guests/me/bookings, GET /internal/guests/me/notifications | Только внутри сети, каждый сервис проверяет Bearer и берёт владельца из sub |
+| POST /internal/payments/export | Из Booking с X-Service-Key, до 500 ID собственных броней за раз. Через Gateway не публикуется |
 | GET /api/guests/{id} | В Compose и начиная с чарта 0.4.0 только admin. Гость обращается через /me |
 | guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key для Booking, Payment и Notification. Gateway не публикует этот порт, /health и /metrics Guest Service |
 | GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |

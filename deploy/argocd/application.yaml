@@ -18,23 +18,23 @@ spec:
         - name: imageTags.pricing-service
           value: pricing-1219-03
           forceString: true
-        - name: imageTags.guest-service
-          value: private-1220-07
-          forceString: true
-        - name: imageTags.notification-service
-          value: contact-1220-08
-          forceString: true
         - name: imageTags.room-service
           value: hold-1220-09
           forceString: true
         - name: imageTags.booking-frontend
-          value: spending-1220-11
+          value: export-1220-12
           forceString: true
         - name: imageTags.bookings-service
-          value: spending-1220-11
+          value: export-1220-12
+          forceString: true
+        - name: imageTags.guest-service
+          value: export-1220-12
+          forceString: true
+        - name: imageTags.notification-service
+          value: export-1220-12
           forceString: true
         - name: imageTags.payment-service
-          value: spending-1220-11
+          value: export-1220-12
           forceString: true
   destination:
     server: https://kubernetes.default.svc
