@@ -7,10 +7,7 @@
   <ItemGroup>
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.2" />
     <PackageReference Include="Npgsql" Version="9.0.3" />
-    <PackageReference Include="Google.Protobuf" Version="3.33.0" />
-    <PackageReference Include="Grpc.Net.Client" Version="2.71.0" />
-    <PackageReference Include="Grpc.Tools" Version="2.76.0" PrivateAssets="All" />
-    <Protobuf Include="../../../contracts/proto/guest/v1/guest.proto" GrpcServices="Client" Link="Protos/guest.proto" />
+    <ProjectReference Include="../../../common/GuestDirectory/GuestDirectory.csproj" />
     <Compile Include="../../bookings-service/src/Contracts/BookingStatusChangedV1.cs" Link="Contracts/BookingStatusChangedV1.cs" />
     <EmbeddedResource Include="Schema.sql" />
   </ItemGroup>

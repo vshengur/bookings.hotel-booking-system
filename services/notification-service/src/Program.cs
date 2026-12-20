@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using Bookings.Contracts;
+using Bookings.Guests;
 using MassTransit;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using NotificationService;
@@ -22,16 +23,7 @@ builder.Services.AddSingleton<BookingInbox>();
 builder.Services.AddHostedService<BookingInboxListener>();
 if (config.GetValue<bool>("Mailpit:Enabled"))
 {
-    var key = config["GUEST_SERVICE_KEY"];
-    if (key is null)
-        builder.Services.AddSingleton(new GuestDirectory(null, null)); // Standalone recovery tests and chart 0.3
-    else
-    {
-        if (key.Length < 32) throw new InvalidOperationException("Guest service key is too short.");
-        builder.Services.AddSingleton(_ => Grpc.Net.Client.GrpcChannel.ForAddress("http://guest-service:9090"));
-        builder.Services.AddSingleton(sp => new GuestDirectory(
-            new Guest.V1.GuestService.GuestServiceClient(sp.GetRequiredService<Grpc.Net.Client.GrpcChannel>()), key));
-    }
+    builder.Services.AddGuestDirectory(config["GUEST_SERVICE_KEY"]);
     builder.Services.AddHostedService<MailpitDelivery>();
 }
 builder.Services.AddHttpClient("auth", client => client.Timeout = TimeSpan.FromSeconds(5))

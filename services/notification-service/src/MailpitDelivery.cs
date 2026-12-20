@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using Bookings.Guests;
 using Npgsql;
 
 namespace NotificationService;
@@ -31,7 +32,7 @@ public static class BookingEmail
     }
 }
 
-public sealed class MailpitDelivery(NpgsqlDataSource db, GuestDirectory guests, ILogger<MailpitDelivery> log) : BackgroundService
+public sealed class MailpitDelivery(NpgsqlDataSource db, IGuestDirectory guests, ILogger<MailpitDelivery> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
