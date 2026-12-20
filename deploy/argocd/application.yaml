@@ -33,11 +33,11 @@ spec:
         - name: imageTags.notification-service
           value: retention-1220-17
           forceString: true
-        - name: imageTags.guest-service
-          value: consent-1220-18
-          forceString: true
         - name: imageTags.booking-frontend
           value: consent-1220-18
+          forceString: true
+        - name: imageTags.guest-service
+          value: restore-1221-01
           forceString: true
   destination:
     server: https://kubernetes.default.svc
