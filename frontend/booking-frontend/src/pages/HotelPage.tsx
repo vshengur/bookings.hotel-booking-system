@@ -9,6 +9,7 @@ import { useNightlyRate } from '../useNightlyRate';
 import { ACCOMMODATION_TYPE_LABEL, type Room } from '../types';
 import { previewUrl } from '../photo';
 import Icon from '../components/Icon';
+import StayPrice from '../components/StayPrice';
 
 export default function HotelPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,6 +18,7 @@ export default function HotelPage() {
   const [rooms, setRooms] = useState<Room[]>();
   const [error, setError] = useState('');
   const pricing = useNightlyRate();
+  const nights = Math.max(1, Math.round((Date.parse(params.checkOut) - Date.parse(params.checkIn)) / 86400000));
   const { user } = useAuth();
   const profile = useContext(ProfileContext)?.profile;
   const { choice } = useRoomOrder(user?.sub);
@@ -62,9 +64,11 @@ export default function HotelPage() {
           {photo && <img src={previewUrl(photo.url, 550)} alt={room.room_type} loading="lazy" />}
           <div className="room-card-body">
             <h3>{ACCOMMODATION_TYPE_LABEL[room.accommodation_type]} {room.room_number} · {room.room_type}</h3>
-            <p>{room.description}</p>
-            <p>Floor {room.floor} · {room.capacity} guests · {room.bed_type} · {room.size} m²</p>
-            {price && <strong>{price.amount} {price.currency} / night{price.simulated && ' (test rate)'}</strong>}
+            {room.description && <p>{room.description}</p>}
+            <p><Icon name="guests" size={16} /> {room.capacity} {room.capacity === 1 ? 'guest' : 'guests'} · {room.size} m² · Floor {room.floor}{room.bed_type && ' · ' + room.bed_type}</p>
+          </div>
+          <div className="room-card-rate">
+            {price ? <StayPrice rate={price} nights={nights} /> : pricing.error ? 'Price unavailable' : 'Loading price…'}
             <span className="room-card-cta">View &amp; book <Icon name="arrow" size={16} /></span>
           </div>
         </button>;

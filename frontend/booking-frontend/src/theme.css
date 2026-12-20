@@ -176,7 +176,19 @@ h1, .section-line h2, .interior .page > h2 { font: 500 clamp(2rem, 3.6vw, 2.85re
   box-shadow: var(--shadow);
 }
 .room-card:hover:not(:disabled), .booking-card:hover { background: white; box-shadow: 0 8px 24px #19352d1a; }
-.room-card-body { min-width: 0; padding: 1.2rem; }
+.room-card-body { min-width: 0; padding: 1.2rem; flex: 1; justify-content: center; overflow-wrap: anywhere; }
+.room-card-rate { display: flex; align-items: flex-end; justify-content: center; flex-direction: column; gap: .9rem; padding: 1.2rem; text-align: right; }
+.stay-price { display: grid; gap: .2rem; font-size: .86rem; color: var(--muted); }
+.stay-price strong { font-size: 1.35rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.room-card .room-card-cta { padding: .6rem .95rem; border-radius: 10px; background: var(--mint); font-weight: 600; }
+.room-card:hover .room-card-cta { background: var(--dark); color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  .room-card-cta { transition: background-color .2s, color .2s; }
+}
+@media (max-width: 840px) {
+  .room-card { flex-wrap: wrap; gap: 0; }
+  .room-card-rate { width: 100%; flex-direction: row; flex-wrap: wrap; text-align: left; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+}
 .room-card-body p { color: var(--muted); }
 .room-card img { width: 27%; min-height: 165px; }
 .hotel-photo-gallery img { border-radius: 18px; }

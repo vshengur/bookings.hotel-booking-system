@@ -15,6 +15,7 @@ import BookingInbox from './components/BookingInbox';
 import { lazy, Suspense, useLayoutEffect } from 'react';
 import Icon from './components/Icon';
 
+const Catalogue = lazy(() => import('./pages/Catalogue'));
 const LocalCheck = globalThis.location.origin === 'http://localhost:5174' && import.meta.env.VITE_GATEWAY_URL === ''
   ? lazy(() => import('./pages/LocalCheck'))
   : null;
@@ -37,6 +38,12 @@ async function handleGoogleLogin() {
 
 function PrivatePage({ children }: { children: React.ReactNode }) {
   return useAuth().authed ? children : <button onClick={handleGoogleLogin}>Sign in with Google</button>;
+}
+
+function ManagePage() {
+  const { user } = useAuth();
+  if (user?.role !== 'admin') return <p role="alert">An administrator account is required to manage properties.</p>;
+  return <Suspense fallback="Loading catalogue…"><Catalogue key={user.sub} /></Suspense>;
 }
 
 function ProfileLink() {
@@ -63,6 +70,8 @@ function Header() {
         <NavLink className="nav-btn discover-link" to="/">Explore</NavLink>
         {authed && (
           <>
+            {user?.role === 'admin' && <NavLink className="nav-btn trips-link" to="/manage" aria-label="Manage properties">
+              <Icon name="hotel" size={18} /><span>Manage</span></NavLink>}
             <NavLink className="nav-btn trips-link" to="/my-bookings" aria-label="My bookings">
               <Icon name="suitcase" size={18} /><span>My bookings</span>
             </NavLink>
@@ -101,6 +110,7 @@ export default function App() {
             <Routes>
               {LocalCheck && <Route path="/poc-check" element={<PrivatePage><Suspense fallback="Loading…"><LocalCheck /></Suspense></PrivatePage>} />}
               <Route path="/"                        element={<SearchPage />} />
+              <Route path="/manage"                  element={<PrivatePage><ManagePage /></PrivatePage>} />
               <Route path="/rooms/:id"               element={<RoomDetailsPage />} />
               <Route path="/hotels/:id"              element={<HotelPage />} />
               <Route path="/booking"                 element={<PrivatePage><BookingFormPage /></PrivatePage>} />

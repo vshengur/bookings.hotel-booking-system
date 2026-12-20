@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { getRoom, checkRoomAvailability, getMyBookings } from '../api/gateway';
 import { previewUrl } from '../photo';
 import Icon from '../components/Icon';
+import StayPrice from '../components/StayPrice';
+import { useNightlyRate } from '../useNightlyRate';
 import { useSearch } from '../useSearch';
 import { getGuestId, isAuthenticated } from '../auth';
 import { ACCOMMODATION_TYPE_LABEL, type Booking, type BookingStatus, type Room } from '../types';
@@ -20,6 +22,7 @@ export default function RoomDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { params } = useSearch();
+  const pricing = useNightlyRate();
 
   const [room, setRoom]                   = useState<Room | null>(null);
   const [available, setAvailable]         = useState<boolean | null>(null);
@@ -173,6 +176,8 @@ export default function RoomDetailsPage() {
 
       {/* ── Dates + Book button ── */}
       <div className="booking-summary">
+        {pricing.ready ? <StayPrice rate={pricing.rate(room)} nights={nights} /> :
+          <p role="status">{pricing.error ? 'Price unavailable. Please try again later.' : 'Loading price…'}</p>}
         <p>
           <strong>{params.checkIn}</strong> → <strong>{params.checkOut}</strong>
           &nbsp;({nights} night{nights === 1 ? '' : 's'})
@@ -186,7 +191,7 @@ export default function RoomDetailsPage() {
 
       <button
         className="primary-btn"
-        disabled={available === false}
+        disabled={!available || !pricing.ready}
         onClick={() => navigate('/booking', { state: { room } })}
       >
         {available === false ? 'Not available' : 'Book this accommodation'}

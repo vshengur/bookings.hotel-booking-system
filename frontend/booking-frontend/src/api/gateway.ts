@@ -242,6 +242,50 @@ export function getHotels(): Promise<{ hotels: Hotel[] }> {
   return request('/api/hotels');
 }
 
+export interface ManagedRate extends RoomPrice {
+  id: number;
+  validFrom: string;
+  validTo: string | null;
+}
+export type CatalogueData = { hotels: Hotel[]; rooms: Room[]; rates: ManagedRate[] };
+export type Draft = {
+  hotel_id?: number;
+  property?: Omit<Hotel, 'id' | 'images'> & { photo: string };
+  room: Omit<Room, 'id' | 'hotel' | 'hotel_id' | 'is_active' | 'amenities' | 'images'> & {
+    images: { url: string; is_primary: boolean }[];
+  };
+};
+
+export async function catalogue(): Promise<CatalogueData> {
+  const [inventory, rates] = await Promise.all([
+    request<Pick<CatalogueData, 'hotels' | 'rooms'>>('/api/rooms/catalogue', { cache: 'no-store' }),
+    request<ManagedRate[]>('/api/pricing/active', { cache: 'no-store' }),
+  ]);
+  return { ...inventory, rates };
+}
+
+function manage<T>(owner: string, path: string, method: string, body?: unknown) {
+  const current = getUserInfo();
+  if (current?.sub !== owner || current.role !== 'admin') throw new Error('Session changed');
+  return request<T>(path, { method, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+}
+
+export function createDraft(owner: string, draft: Draft) {
+  return manage<Room>(owner, '/api/rooms/catalogue', 'POST', draft);
+}
+
+export function saveRate(owner: string, room: Room, basePrice: number, rate?: ManagedRate) {
+  return rate
+    ? manage<ManagedRate>(owner, `/api/pricing/room-price/${rate.id}`, 'PUT',
+        { basePrice, validFrom: rate.validFrom, validTo: rate.validTo, isActive: true })
+    : manage<ManagedRate>(owner, '/api/pricing/room-price', 'POST',
+        { roomId: room.id, roomType: room.room_type, basePrice, currency: 'EUR', validFrom: new Date().toISOString() });
+}
+
+export function publishDraft(owner: string, roomId: number) {
+  return manage<void>(owner, `/api/rooms/${roomId}/publish`, 'POST');
+}
+
 export function getActiveRoomPrices(): Promise<RoomPrice[]> {
   return request('/api/pricing/active');
 }
