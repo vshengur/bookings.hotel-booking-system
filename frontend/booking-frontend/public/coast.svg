@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 410" fill="none">
+<defs>
+  <linearGradient id="sky" x1="0" x2=".93" y1=".9" y2=".1">
+    <stop stop-color="#174449"/><stop offset=".62" stop-color="#5d9896"/><stop offset="1" stop-color="#f7c287"/>
+  </linearGradient>
+  <radialGradient id="glow"><stop stop-color="#ffe5a1"/><stop offset=".54" stop-color="#ffba82" stop-opacity=".76"/><stop offset="1" stop-color="#ffba82" stop-opacity="0"/></radialGradient>
+  <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#62b1b0"/><stop offset="1" stop-color="#11646e"/></linearGradient>
+  <linearGradient id="veil"><stop stop-color="#113b40"/><stop offset=".25" stop-color="#113b40" stop-opacity=".94"/><stop offset=".63" stop-color="#113b40" stop-opacity="0"/></linearGradient>
+  <g id="pine">
+    <path d="M0 0v-48" stroke="#123d3c" stroke-width="4"/>
+    <path fill="#10403e" d="M-4-19Q-19-33-10-75Q-6-112 0-123Q4-120 9-86Q18-35 7-21Q2-16-4-19"/>
+    <path fill="#2d6250" d="M0-123Q-5-83-4-71L-7-52L-7-27Q-18-35-10-75Q-6-112 0-123"/>
+  </g>
+  <g id="villa">
+    <path fill="#efb579" d="M0 0v-38l38-9 25 10V0"/>
+    <path fill="#ffdf9d" d="M0 0v-38l38-9V0"/>
+    <path fill="#ad5942" d="M-4-36l16-17 31-6 23 20-28-6Z"/>
+    <path fill="#d76d47" d="M12-53l31-6-5 14-42 9Z"/>
+    <path fill="#265654" d="M8-20v-11l6-2v11Zm15-4v-11l7-2v11ZM11 0v-9q3-10 9-4V0m25-21v-12l4 2v11m5 1v-11l4 2v10"/>
+  </g>
+  <g id="sail"><path fill="#fff1c9" d="M0-44v39h-22Z"/><path fill="#ffc785" d="M3-34l13 29H3"/><path fill="#154e56" d="M-27-3h48l-7 6h-34Z"/><path stroke="#fff1c9" stroke-width="2" d="M-56 6h61m-27 4h37"/></g>
+  <g id="bird" stroke="#255151" stroke-width="2.6" stroke-linecap="round"><path d="M-13 0Q-4-2 0 5Q4-2 13-3"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h1440v410H0z"/>
+<ellipse fill="url(#glow)" cx="1040" cy="162" rx="485" ry="260"/>
+<circle fill="#ffe7a4" cx="1026" cy="115" r="55"/>
+<path fill="#ffebbc" opacity=".53" d="M647 77q54-6 142-6l43 3-91 2Zm196 32q102-6 156 0zm197-70 90-4 73 4zm53 51 117-6 84 6z"/>
+<path fill="#aa9990" d="M640 206l155-49 53 4 76-27 27 8 24-6 69 29 26-5 65-31 57-13 149 73v30H640Z"/>
+<path fill="#768e89" d="M540 217l183-48 62-2 67 6 58-9 43 15 31 2 51 28 125-54 61 11 120 44Z"/>
+<path fill="url(#sea)" d="M0 206h1440v204H0z"/>
+<path d="M573 222h314m-219 19h123m51-13h40m-59 41h187m-80 26h189m-391 8h99m-14 13h130m-13-101h180m-46 35h85" stroke="#c7ede1" opacity=".65" stroke-width="2"/>
+<path d="M991 208h81l-57 4 23 5-51 2 37 3 22 2-17 6-47 2 58 3-13 4 40 2-56 3 23 6-53 2 19 3 61 2-50 5-21 1 26 6-55 1 24-5-48-4 36-4-10-7 24-2-26-7 16-5-26-5 39-6-26-4 38-5-25-1Z" fill="#ffda8d" opacity=".69"/>
+<path fill="#367677" d="M0 190l347-60 81-23 57 9 87-36 59 8 77 47 49 10 52 33 77 16 42 15H0Z"/>
+<path fill="#235c60" d="M0 148l497-73 103 40 37 36 67 17 63 42 32 11 44 2 13 11H0Z"/>
+<use xlink:href="#bird" transform="translate(842 86) rotate(-10)"/>
+<use xlink:href="#bird" transform="translate(894 57) scale(.7)"/>
+<use xlink:href="#bird" transform="translate(900 102) scale(.55)"/>
+<use xlink:href="#sail" transform="translate(923 253) scale(.82)"/>
+<use xlink:href="#sail" transform="translate(1096 224) scale(.39)"/>
+<path fill="#2f6863" d="M1440 7q-69 20-104 59l-64 16-63 48-56 6-28 34-49 14-30 25 394 4Z"/>
+<path fill="#20564e" d="M1440 78l-89-5-39 39-78 18-27 26-63 25-28 31-68 8-15 19 407 59Z"/>
+<g transform="translate(1125 193) scale(.57)">
+  <use xlink:href="#villa"/><use xlink:href="#pine" x="70" y="4"/><use xlink:href="#villa" x="77" y="-20"/><use xlink:href="#villa" x="142" y="-39"/>
+  <use xlink:href="#villa" x="110" y="20"/><use xlink:href="#villa" x="19" y="33"/>
+</g>
+<use xlink:href="#pine" transform="translate(1250 183) scale(.83)"/>
+<use xlink:href="#pine" transform="translate(1269 179) scale(1.1)"/>
+<use xlink:href="#villa" transform="translate(1280 162) scale(1.25)"/>
+<path fill="#284e45" d="M1440 97l-55 7-40 52-77 14-28 27-57 9-34 16-23 39 72 6 79 58 163 11Z"/>
+<use xlink:href="#villa" transform="translate(1184 240) scale(1.06)"/>
+<use xlink:href="#villa" transform="translate(1255 230) scale(1.3)"/>
+<use xlink:href="#pine" transform="translate(1355 234) scale(1.7)"/>
+<use xlink:href="#pine" transform="translate(1385 217) scale(1.84)"/>
+<use xlink:href="#pine" transform="translate(1413 236) scale(1.4)"/>
+<path fill="#bc714e" d="M1440 206l-192 16-43 14-48-3-39 25-22 5-29 35 223 91h150Z"/>
+<path fill="#123f3b" d="M1440 166q-34 0-57 23-54-1-83 36-57-4-79 36-117 4-150 37l-98 54-136 58h603Z"/>
+<path fill="#164c4e" d="M0 202l556-49 24 42 114 28 35 24 54 17 62 33 34 4 23 50L0 390Z"/>
+<use xlink:href="#pine" transform="translate(683 284) scale(1.38)"/>
+<use xlink:href="#pine" transform="translate(713 287) scale(.92)"/>
+<path fill="#113b40" d="M0 151l488-8 80 42 76 17 67 64 75 15 94 56 125 35v38H0Z"/>
+<path fill="url(#veil)" d="M0 0h1440v410H0z"/>
+</svg>

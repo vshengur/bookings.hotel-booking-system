@@ -1,3 +1,7 @@
+import Icon from '../components/Icon';
+import GuestsField from '../components/GuestsField';
+import FeaturedHotels from '../components/FeaturedHotels';
+import PropertyImage from '../components/PropertyImage';
 import { useNightlyRate } from '../useNightlyRate';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -6,6 +10,7 @@ import { useSearch } from '../useSearch';
 import { getGuestId, isAuthenticated } from '../auth';
 import { ACCOMMODATION_TYPE_LABEL, PROPERTY_TYPE_LABEL, type PropertyType, type Booking, type BookingStatus, type Hotel, type Room } from '../types';
 
+const nextDay = (day: string) => day ? new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10) : '';
 const today = () => new Date().toISOString().slice(0, 10);
 const ACTIVE_STATUSES = new Set<BookingStatus>(['Created', 'Pending', 'AwaitingPayment', 'Reserved', 'Confirmed']);
 const RESULTS_KEY = 'hotel_search_results';
@@ -13,18 +18,19 @@ const HOTELS_PER_PAGE = 5;
 
 interface SavedResults {
   rooms: Room[];
-  conflicts: Booking[];
+  criteria: string;
   searched: boolean;
   expandedHotels: number[];
   page?: number;
 }
 
-function readResults(): SavedResults {
+function readResults(criteria: string): SavedResults {
   try {
     const saved = sessionStorage.getItem(RESULTS_KEY);
-    if (saved) return JSON.parse(saved) as SavedResults;
+    const parsed = saved && JSON.parse(saved) as SavedResults;
+    if (parsed && parsed.criteria === criteria && Array.isArray(parsed.rooms)) return parsed;
   } catch { /* Ignore invalid or unavailable storage. */ }
-  return { rooms: [], conflicts: [], searched: false, expandedHotels: [] };
+  return { rooms: [], criteria, searched: false, expandedHotels: [] };
 }
 
 function datesOverlap(aIn: string, aOut: string, bIn: string, bOut: string): boolean { return aIn < bOut && aOut > bIn; }
@@ -44,10 +50,11 @@ export default function SearchPage() {
     return `${amount} ${currency} / night${simulated ? ' (test rate)' : ''}`;
   }
   const { params, setParams } = useSearch();
-  const [savedResults] = useState(readResults);
+  const criteria = JSON.stringify(params);
+  const [savedResults] = useState(() => readResults(criteria));
   const [rooms, setRooms] = useState<Room[]>(savedResults.rooms);
   const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [conflictBookings, setConflictBookings] = useState<Booking[]>(savedResults.conflicts);
+  const [conflictBookings, setConflictBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [searched, setSearched] = useState(savedResults.searched);
@@ -61,26 +68,43 @@ export default function SearchPage() {
   }, []);
 
   useEffect(() => {
+    if (!searched || !isAuthenticated()) return;
+    let current = true;
+    void getMyBookings(getGuestId()).then(bookings => {
+      if (current) setConflictBookings(bookings.filter(booking => ACTIVE_STATUSES.has(booking.status) &&
+        datesOverlap(params.checkIn, params.checkOut, booking.checkIn, booking.checkOut)));
+    }).catch(() => { /* The inventory check still runs when creating a booking. */ });
+    return () => { current = false; };
+  }, [searched, params.checkIn, params.checkOut]);
+
+  useEffect(() => {
     try {
-      sessionStorage.setItem(RESULTS_KEY, JSON.stringify({ rooms, conflicts: conflictBookings, searched, expandedHotels, page }));
+      sessionStorage.setItem(RESULTS_KEY, JSON.stringify({ rooms, criteria, searched, expandedHotels, page }));
     } catch { /* Search remains usable without browser storage. */ }
-  }, [rooms, conflictBookings, searched, expandedHotels, page]);
+  }, [rooms, criteria, searched, expandedHotels, page]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault(); setError(''); setConflictBookings([]); setRooms([]); setSearched(false); setExpandedHotels([]); setPage(1); setLoading(true);
     try {
-      const [result, myBookings] = await Promise.all([
-        searchAllRooms(params.checkIn, params.checkOut, params.adults, params.children, 0, params.hotelQuery, params.propertyType),
-        isAuthenticated() ? getMyBookings(getGuestId()).catch(() => [] as Booking[]) : Promise.resolve([] as Booking[]),
-      ]);
+      const result = await searchAllRooms(params.checkIn, params.checkOut, params.adults, params.children, 0, params.hotelQuery, params.propertyType);
       if (result.some(room => !room.hotel_id || !room.hotel?.name)) throw new Error('Hotel catalogue is unavailable or needs updating.');
       setRooms(result);
       setSearched(true);
-      setConflictBookings(myBookings.filter(booking => ACTIVE_STATUSES.has(booking.status) && datesOverlap(params.checkIn, params.checkOut, booking.checkIn, booking.checkOut)));
     } catch (err: unknown) { setError(err instanceof Error ? err.message : 'Search failed'); }
     finally { setLoading(false); }
   }
-  function set<K extends keyof typeof params>(field: K, value: typeof params[K]) { setParams({ ...params, [field]: value }); }
+  function clearResults() {
+    setSearched(false);
+    setRooms([]);
+    setConflictBookings([]);
+    setError('');
+  }
+  function set<K extends keyof typeof params>(field: K, value: typeof params[K]) {
+    const updated = { ...params, [field]: value };
+    if (field === 'checkIn' && updated.checkOut <= updated.checkIn) updated.checkOut = nextDay(updated.checkIn);
+    setParams(updated);
+    clearResults();
+  }
   const hotelGroups = groupByHotel(rooms);
   const totalPages = Math.ceil(hotelGroups.length / HOTELS_PER_PAGE);
   const currentPage = Math.max(1, Math.min(page, totalPages || 1));
@@ -95,12 +119,19 @@ export default function SearchPage() {
     <button type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Next →</button>
   </nav>;
 
-  return <div className="page">
-    <h1>Find a hotel</h1>
-    <form className="search-form" onSubmit={handleSearch}>
+  return <div className="page search-page">
+    <section className="coast" aria-labelledby="search-title">
+      <div className="coast-copy">
+        <span className="overline">Hotels &amp; holiday homes</span>
+        <h1 id="search-title">Find your <em>next stay</em></h1>
+        <p>From city breaks to quiet escapes by the sea.</p>
+      </div>
+    </section>
+    <form className="stay-search" onSubmit={handleSearch} aria-label="Find accommodation">
+      <fieldset className="search-form" disabled={loading}>
       <div className="hotel-query-field">
-        <label htmlFor="hotel-query">City or hotel name</label>
-        <input id="hotel-query" role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={suggestionsOpen && suggestions.length > 0} aria-controls="hotel-suggestions" aria-activedescendant={suggestionsOpen && activeSuggestion >= 0 ? `hotel-suggestion-${activeSuggestion}` : undefined} value={params.hotelQuery} placeholder="e.g. Paris, Dubai, Maison Lumiere" onFocus={() => setSuggestionsOpen(true)} onBlur={() => setSuggestionsOpen(false)} onChange={e => { set('hotelQuery', e.target.value); setActiveSuggestion(-1); setSuggestionsOpen(true); }} onKeyDown={e => {
+        <label htmlFor="hotel-query" className="field-caption"><Icon name="pin" size={16}/>Destination</label>
+        <input id="hotel-query" role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={suggestionsOpen && suggestions.length > 0} aria-controls="hotel-suggestions" aria-activedescendant={suggestionsOpen && activeSuggestion >= 0 ? `hotel-suggestion-${activeSuggestion}` : undefined} value={params.hotelQuery} placeholder="City or hotel name" onFocus={() => setSuggestionsOpen(true)} onBlur={() => setSuggestionsOpen(false)} onChange={e => { set('hotelQuery', e.target.value); setActiveSuggestion(-1); setSuggestionsOpen(true); }} onKeyDown={e => {
           if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setSuggestionsOpen(true); setActiveSuggestion(index => Math.min(index + 1, suggestions.length - 1)); }
           if (e.key === 'ArrowUp' && suggestions.length) { e.preventDefault(); setActiveSuggestion(index => Math.max(index - 1, 0)); }
           if (e.key === 'Escape') { setSuggestionsOpen(false); setActiveSuggestion(-1); }
@@ -108,26 +139,40 @@ export default function SearchPage() {
         }} />
         {suggestionsOpen && suggestions.length > 0 && <ul id="hotel-suggestions" className="hotel-suggestions" role="listbox">{suggestions.map((value, index) => <li id={`hotel-suggestion-${index}`} key={value} role="option" aria-selected={index === activeSuggestion} onMouseDown={e => e.preventDefault()} onClick={() => { set('hotelQuery', value); setSuggestionsOpen(false); setActiveSuggestion(-1); }}>{value}</li>)}</ul>}
       </div>
-      <label>Property type<select value={params.propertyType} onChange={e => set('propertyType', e.target.value as PropertyType | '')}><option value="">All types</option>{Object.entries(PROPERTY_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <label>Check-in<input type="date" value={params.checkIn} min={today()} onChange={e => set('checkIn', e.target.value)} required /></label>
-      <label>Check-out<input type="date" value={params.checkOut} min={params.checkIn} onChange={e => set('checkOut', e.target.value)} required /></label>
-      <label>Adults<input type="number" value={params.adults} min={1} max={10} onChange={e => set('adults', +e.target.value)} required /></label>
-      <label>Children<input type="number" value={params.children} min={0} max={10} onChange={e => set('children', +e.target.value)} /></label>
-      <button type="submit" disabled={loading}>{loading ? 'Searching…' : 'Search hotels'}</button>
+      <label className="property-type"><span className="field-caption"><Icon name="hotel" size={16}/>Property type</span><select value={params.propertyType} onChange={e => set('propertyType', e.target.value as PropertyType | '')}><option value="">All types</option>{Object.entries(PROPERTY_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label><span className="field-caption"><Icon name="dates" size={16}/>Check-in</span><input type="date" value={params.checkIn} min={today()} onChange={e => set('checkIn', e.target.value)} required /></label>
+      <label><span className="field-caption"><Icon name="dates" size={16}/>Check-out</span><input type="date" value={params.checkOut} min={nextDay(params.checkIn)} onChange={e => set('checkOut', e.target.value)} required /></label>
+      <GuestsField adults={params.adults} children={params.children} change={set} />
+      <button className="search-now" type="submit" aria-label="Search hotels">
+        <Icon name="search" />{loading ? 'Searching…' : 'Search'}
+      </button>
+      </fieldset>
     </form>
     {error && <p className="error">{error}</p>}
     {conflictBookings.length > 0 && <div className="conflict-banner"><strong>⚠ You already have a booking for these dates.</strong></div>}
-    {rooms.length === 0 && !loading && !error && <p className="hint">{searched ? 'No hotels or available accommodation found for your search.' : 'Enter dates, then search by city or hotel name.'}</p>}
-    {hotelGroups.length > 0 && <p className="hint" aria-live="polite">Showing {(currentPage - 1) * HOTELS_PER_PAGE + 1}–{Math.min(currentPage * HOTELS_PER_PAGE, hotelGroups.length)} of {hotelGroups.length} properties</p>}
+    {loading && <div className="search-loading" role="status">Checking availability…</div>}
+    {!searched && !loading && !error && <FeaturedHotels hotels={hotels} />}
+    {searched && <div className="section-line">
+      <h2 aria-live="polite">{hotelGroups.length ? `${hotelGroups.length} ${hotelGroups.length === 1 ? 'property' : 'properties'} available` : 'No available stays'}</h2>
+      <button className="back-btn" onClick={clearResults}>Back to explore</button>
+    </div>}
+    {searched && !rooms.length && <p className="hint">Try different dates, fewer guests or another destination.</p>}
     {pagination}
-    <div className="hotel-results">{visibleHotels.map(hotelRooms => {
+    <div className="hotel-results" key={currentPage}>{visibleHotels.map(hotelRooms => {
       const hotel = hotelRooms[0].hotel; const hotelId = hotel.id; const preview = hotelRooms.slice(0, 3);
-      const location = [hotel.city, hotel.country, hotel.address].filter(Boolean).join(', ');
-      const image = hotel.images?.find(photo => photo.is_primary) ?? hotel.images?.[0];
+      const best = hotelRooms.reduce((a, b) => pricing.rate(a).amount <= pricing.rate(b).amount ? a : b);
+      const singleCurrency = hotelRooms.every(room => pricing.rate(room).currency === pricing.rate(best).currency);
       return <article key={hotelId} className="hotel-result-card">
         <Link to={`/hotels/${hotelId}`} className="hotel-card-link">
-          {image ? <img className="hotel-card-image" src={image.url} alt={image.title || hotel.name} loading="lazy" /> : <div className="hotel-card-image hotel-card-placeholder" aria-hidden="true">⌂</div>}
-          <div className="hotel-card-info"><span className="hotel-card-eyebrow">{PROPERTY_TYPE_LABEL[hotel.property_type] ?? 'Property'} · {hotel.city} · {hotel.country}</span><h2>{hotel.name}</h2><p>{location}</p><span className="hotel-card-action">View property &amp; rooms →</span></div>
+          <div className="hotel-card-image"><PropertyImage hotel={hotel} /></div>
+          <div className="hotel-card-info">
+            <span className="hotel-card-eyebrow">{PROPERTY_TYPE_LABEL[hotel.property_type] ?? 'Property'} · {hotel.city}, {hotel.country}</span>
+            <h2>{hotel.name}</h2><p>{hotel.address}</p>
+            <div className="result-price">
+              <strong>{singleCurrency ? <>{pricing.ready && 'From '}{formatPrice(best)}</> : 'See nightly prices'}</strong>
+              <span className="hotel-card-action">View rooms <Icon name="arrow" size={17}/></span>
+            </div>
+          </div>
         </Link>
         <details className="hotel-availability" open={expandedHotels.includes(hotelId)} onToggle={event => { const open = event.currentTarget.open; setExpandedHotels(current => open ? (current.includes(hotelId) ? current : [...current, hotelId]) : current.filter(id => id !== hotelId)); }}><summary>Show {preview.length} of {hotelRooms.length} available options and prices</summary><ul>{preview.map(room => <li key={room.id}><span>{ACCOMMODATION_TYPE_LABEL[room.accommodation_type]} {room.room_number} · {room.room_type}</span><strong>{formatPrice(room)}</strong></li>)}</ul></details>
       </article>;

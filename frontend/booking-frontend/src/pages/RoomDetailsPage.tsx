@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getRoom, checkRoomAvailability, getMyBookings } from '../api/gateway';
+import { previewUrl } from '../photo';
+import Icon from '../components/Icon';
 import { useSearch } from '../useSearch';
 import { getGuestId, isAuthenticated } from '../auth';
 import { ACCOMMODATION_TYPE_LABEL, type Booking, type BookingStatus, type Room } from '../types';
@@ -37,14 +39,14 @@ export default function RoomDetailsPage() {
     setLightbox(i => (i === null ? null : (i + 1) % images.length));
   }, []);
 
+  const viewer = useRef<HTMLDialogElement>(null);
+  const viewing = lightbox !== null;
   useEffect(() => {
-    if (lightbox === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeLightbox();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [lightbox, closeLightbox]);
+    const dialog = viewer.current;
+    if (!viewing || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [viewing]);
 
   useEffect(() => {
     if (!id) return;
@@ -83,15 +85,14 @@ export default function RoomDetailsPage() {
 
       {/* ── Image gallery ── */}
       {images.length > 0 && (
-        <div className="room-gallery">
-          <h2>Accommodation photos</h2>
+        <div className="room-gallery" role="group" aria-label="Accommodation photos">
           <button className="room-hero-btn" onClick={() => setLightbox(activeImg)}>
             <img
               className="room-hero"
-              src={images[activeImg]?.url}
+              src={previewUrl(images[activeImg].url, 1400)}
               alt={images[activeImg]?.title ?? room.room_type}
             />
-            <span className="room-hero-zoom">🔍 Click to enlarge</span>
+            <span className="room-hero-zoom"><Icon name="search" size={14} /> Enlarge</span>
           </button>
           {images.length > 1 && (
             <div className="room-thumbnails">
@@ -101,7 +102,7 @@ export default function RoomDetailsPage() {
                   className={`room-thumb${i === activeImg ? ' active' : ''}`}
                   onClick={() => setActiveImg(i)}
                 >
-                  <img src={img.url} alt={img.title} />
+                  <img src={previewUrl(img.url, 180)} alt={img.title} />
                 </button>
               ))}
             </div>
@@ -111,7 +112,11 @@ export default function RoomDetailsPage() {
 
       {/* ── Lightbox ── */}
       {lightbox !== null && images.length > 0 && (
-        <dialog className="lightbox-overlay" open aria-label="Image viewer">
+        <dialog ref={viewer} className="lightbox-overlay" aria-label="Image viewer" onCancel={closeLightbox}
+          onKeyDown={event => {
+            if (event.key === 'ArrowLeft') lightboxPrev(images);
+            if (event.key === 'ArrowRight') lightboxNext(images);
+          }}>
           {/* Transparent full-screen button — closes lightbox when clicking the backdrop */}
           <button className="lightbox-backdrop" onClick={closeLightbox} aria-label="Close lightbox" />
           <button className="lightbox-close" onClick={closeLightbox} aria-label="Close">✕</button>

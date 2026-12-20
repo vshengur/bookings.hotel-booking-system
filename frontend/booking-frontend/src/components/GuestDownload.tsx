@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Icon from './Icon';
 import { guestArchive } from '../api/gateway';
 
 export default function GuestDownload({ owner }: { owner: string }) {
@@ -39,7 +40,7 @@ export default function GuestDownload({ owner }: { owner: string }) {
         state === 'done' ? 'Download started.' : ''}</div>
     </div>
     <button type="button" disabled={state === 'loading'} onClick={() => void download()}>
-      {state === 'loading' ? 'Preparing file…' : 'Download my data'}
+      <Icon name="download" size={17} /> {state === 'loading' ? 'Preparing file…' : 'Download my data'}
     </button>
   </section>;
 }
