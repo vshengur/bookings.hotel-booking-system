@@ -24,17 +24,17 @@ spec:
         - name: imageTags.notification-service
           value: contact-1220-08
           forceString: true
-        - name: imageTags.payment-service
-          value: contact-1220-08
-          forceString: true
         - name: imageTags.room-service
           value: hold-1220-09
           forceString: true
         - name: imageTags.booking-frontend
-          value: hold-1220-09
+          value: spending-1220-11
           forceString: true
         - name: imageTags.bookings-service
-          value: hold-1220-09
+          value: spending-1220-11
+          forceString: true
+        - name: imageTags.payment-service
+          value: spending-1220-11
           forceString: true
   destination:
     server: https://kubernetes.default.svc

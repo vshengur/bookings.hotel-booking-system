@@ -19,6 +19,8 @@
 | POST /api/pricing/room-price и PUT, DELETE /api/pricing/room-price/{id} | admin |
 | GET /api/pricingrules/{id}, /active, /type/{ruleType}, POST /api/pricingrules, PUT, DELETE /api/pricingrules/{id} | admin |
 | POST /api/booking, GET /api/bookings?guestId=… | guestId совпадает с sub или admin |
+| GET /api/bookings/history?guestId=…&page=1&pageSize=20 | Владелец или admin. Сводка, расходы и страница броней только указанного гостя |
+| POST /internal/payments/totals | Внутренний запрос Booking к Payment с X-Service-Key. Публичного маршрута нет. До 500 ID за запрос |
 | GET /api/booking/{id}, POST /api/booking/{id}/cancel | Владелец или admin, чужая бронь возвращает 404. GET с includeContact=true запрашивает статус контакта после проверки доступа |
 | POST /api/booking/{id}/confirm | admin |
 | GET /api/notifications/history, GET /api/booking/notifications | Только собственные последние 30 уведомлений по JWT sub, включая роль admin. Параметр guestId не используется |
