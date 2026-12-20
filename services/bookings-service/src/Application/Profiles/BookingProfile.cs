@@ -22,7 +22,7 @@ public class BookingProfile : Profile
             .ForMember(d => d.CreatedAt, opt => opt.MapFrom(s => s.CreatedAtUtc))
             .ForMember(d => d.PaymentExpiresAt, opt => opt.MapFrom(s =>
                 s.Status == BookingStatus.AwaitingPayment || s.Status == BookingStatus.Created
-                    ? (DateTime?)(s.CreatedAtUtc + BookingConstants.PaymentTimeout)
+                    ? (DateTime?)s.PaymentDeadlineUtc
                     : null));
     }
 }

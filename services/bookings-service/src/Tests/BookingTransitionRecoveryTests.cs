@@ -73,7 +73,8 @@ public class BookingTransitionRecoveryTests
         await tx.CommitAsync();
         var changed = create with { GuestId = Guid.NewGuid(), CheckIn = day.AddDays(2), CheckOut = day.AddDays(3) };
         Assert.ThrowsAsync<BusinessRuleException>(() => other.Send(changed, deadline.Token));
-        rooms.Verify(r => r.ReserveAsync(create.BookingId, 101, day, day.AddDays(1), It.IsAny<CancellationToken>()), Times.Once);
+        var saved = await db.Bookings.AsNoTracking().SingleAsync(x => x.Id == create.BookingId);
+        rooms.Verify(r => r.ReserveAsync(create.BookingId, 101, day, day.AddDays(1), saved.PaymentDeadlineUtc, It.IsAny<CancellationToken>()), Times.Once);
         rooms.Verify(r => r.ReleaseAsync(create.BookingId, 101, It.IsAny<CancellationToken>()), Times.Never);
         Assert.That(await Events(db, create.BookingId, "CreateBooking"), Is.EqualTo(1));
     }

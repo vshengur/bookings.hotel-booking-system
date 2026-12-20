@@ -81,10 +81,11 @@ type CheckAvailabilityRequest struct {
 // ReserveRoomRequest represents the request to reserve a room.
 // RoomID is populated from the URL path parameter, not the request body.
 type ReserveRoomRequest struct {
-	RoomID           int64     `json:"room_id"`
-	CheckIn          time.Time `json:"check_in" binding:"required"`
-	CheckOut         time.Time `json:"check_out" binding:"required"`
-	BookingReference string    `json:"booking_reference" binding:"required"`
+	ReservedUntil    *time.Time `json:"reserved_until,omitempty"`
+	RoomID           int64      `json:"room_id"`
+	CheckIn          time.Time  `json:"check_in" binding:"required"`
+	CheckOut         time.Time  `json:"check_out" binding:"required"`
+	BookingReference string     `json:"booking_reference" binding:"required"`
 }
 
 // ReleaseRoomRequest represents the request to release a room reservation.

@@ -30,6 +30,6 @@ public class ReserveInventoryCommandHandler : IRequestHandler<ReserveInventoryCo
             ?? throw new BookingNotFoundException(r.BookingId);
 
         foreach (var roomId in booking.Items.Select(i => i.RoomId).Distinct())
-            await _inv.ReserveAsync(booking.Id, roomId, booking.CheckInDate, booking.CheckOutDate, ct);
+            await _inv.ReserveAsync(booking.Id, roomId, booking.CheckInDate, booking.CheckOutDate, booking.PaymentDeadlineUtc, ct);
     }
 }

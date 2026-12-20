@@ -53,6 +53,12 @@ namespace BookingService.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("guest_id");
 
+                    b.Property<int>("HoldMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("hold_minutes")
+                        .HasDefaultValue(15);
+
                     b.Property<int>("Status")
                         .HasConversion<string>()
                         .HasMaxLength(50)

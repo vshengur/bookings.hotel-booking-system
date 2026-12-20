@@ -37,6 +37,8 @@ namespace BookingService.Infrastructure.Persistence
                     .HasMaxLength(50);
 
                 b.Ignore(b => b.TotalPrice);
+                b.Ignore(b => b.PaymentDeadlineUtc);
+                b.Property(b => b.HoldMinutes).HasDefaultValue(15);
 
                 b.HasMany(x => x.Items)
                     .WithOne()

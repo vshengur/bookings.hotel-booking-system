@@ -69,7 +69,6 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
 
         Schedule(() => PaymentTimeout, x => x.PaymentTimeoutTokenId, s =>
         {
-            s.Delay = BookingConstants.PaymentTimeout;
             s.Received = e => e.CorrelateById(m => m.Message.BookingId);
         });
 
@@ -81,12 +80,17 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
 
                     await mediator.Send(
                         new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.AwaitingPayment), ctx.CancellationToken);
+                    var booking = await GetRequired<IBookingRepository, CreateBooking>(ctx)
+                        .GetAsync(ctx.Saga.CorrelationId, ctx.CancellationToken)
+                        ?? throw new BookingNotFoundException(ctx.Saga.CorrelationId);
+                    ctx.Saga.PaymentDeadlineUtc = booking.PaymentDeadlineUtc;
                     // Creation already acquired inventory before persisting the booking.
                     // Reacquiring here could restore a room just released by cancellation.
                     await mediator.Send(
                         new CreatePaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
                 })
-                .Schedule(PaymentTimeout, ctx => new PaymentTimeoutExpired(ctx.Saga.CorrelationId))
+                .Schedule(PaymentTimeout, ctx => new PaymentTimeoutExpired(ctx.Saga.CorrelationId),
+                    ctx => RemainingDelay(ctx.Saga.PaymentDeadlineUtc, DateTime.UtcNow))
                 .TransitionTo(AwaitingPayment)
                 .Catch<BookingAlreadyCancelledException>(cancelled => cancelled.TransitionTo(Cancelled))
                 .Catch<Exception>(failure => failure
@@ -253,6 +257,10 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
             return scope.ServiceProvider;
         throw new InvalidOperationException("IServiceProvider was not found in ConsumeContext payloads");
     }
+
+    // The scheduler has second precision. Round up so a hold never expires early.
+    public static TimeSpan RemainingDelay(DateTime deadline, DateTime now) =>
+        TimeSpan.FromSeconds(Math.Max(1, Math.Ceiling((deadline - now).TotalSeconds)));
 
     public record PaymentTimeoutExpired(Guid BookingId);
 }

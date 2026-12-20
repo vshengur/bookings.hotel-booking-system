@@ -307,8 +307,10 @@ func (s *roomService) ReserveRoom(req *models.ReserveRoomRequest) (*models.Reser
 		return nil, fmt.Errorf("%w: checkout date must be after checkin date", models.ErrInvalidReservation)
 	}
 
-	// Reserve for 15 minutes
-	reservedUntil := time.Now().Add(15 * time.Minute)
+	reservedUntil, err := holdDeadline(req.ReservedUntil, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
 
 	availability, err := s.repo.ReserveRoom(req.RoomID, req.CheckIn, req.CheckOut, req.BookingReference, reservedUntil)
 	if err != nil {
@@ -333,7 +335,19 @@ func (s *roomService) ReserveRoom(req *models.ReserveRoomRequest) (*models.Reser
 	return response, nil
 }
 
-// ReleaseRoom releases a room reservation
+func holdDeadline(requested *time.Time, now time.Time) (time.Time, error) {
+	// Legacy booking images omit the field during a rolling deployment.
+	if requested == nil {
+		return now.Add(15 * time.Minute), nil
+	}
+	deadline := requested.UTC().Truncate(time.Microsecond)
+	if !deadline.After(now) || deadline.After(now.Add(24*time.Hour)) {
+		return time.Time{}, fmt.Errorf("%w: invalid hold deadline", models.ErrInvalidReservation)
+	}
+	return deadline, nil
+}
+
+// ConfirmRoom makes a live hold permanent.
 func (s *roomService) ConfirmRoom(req *models.ReleaseRoomRequest) error {
 	return s.repo.ConfirmRoom(req.RoomID, req.BookingReference)
 }

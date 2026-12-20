@@ -22,4 +22,5 @@ public class BookingState : SagaStateMachineInstance, ISagaVersion
     public DateTime? PmsNumberUpdated { get; set; }
 
     public Guid? PaymentTimeoutTokenId { get; set; }
+    public DateTime PaymentDeadlineUtc { get; set; }
 }

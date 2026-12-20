@@ -31,13 +31,13 @@ public class BookingHoldAcquisitionTests
         if (failSaving)
             uow.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new BusinessRuleException("Persistence failed"));
         else
-            inventory.Setup(x => x.ReserveAsync(bookingId, 102, It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            inventory.Setup(x => x.ReserveAsync(bookingId, 102, It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new BusinessRuleException("Room just taken"));
         var checkIn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
         var command = new CreateBookingCommand(bookingId, Guid.NewGuid(), checkIn, checkIn.AddDays(2),
             [new CreateBookingItem(101, 2, 0, 2, new Money(100, "EUR")),
              new CreateBookingItem(102, 2, 0, 2, new Money(100, "EUR"))], null);
-        IRequestHandler<CreateBookingCommand> handler = new CreateBookingCommandHandler(inventory.Object, uow.Object, publisher.Object);
+        IRequestHandler<CreateBookingCommand> handler = new CreateBookingCommandHandler(inventory.Object, uow.Object, publisher.Object, new HoldPeriod());
 
         Assert.ThrowsAsync<BusinessRuleException>(() => handler.Handle(command, CancellationToken.None));
 

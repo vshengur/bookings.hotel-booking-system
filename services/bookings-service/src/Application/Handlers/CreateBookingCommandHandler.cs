@@ -4,6 +4,7 @@ using BookingService.Application.Abstractions;
 using BookingService.Application.Events;
 using BookingService.Application.Interfaces;
 using BookingService.Domain.Patterns;
+using BookingService.Domain.Aggregates.Booking;
 
 using MediatR;
 
@@ -19,15 +20,17 @@ public class CreateBookingCommandHandler : IRequestHandler<CreateBookingCommand>
     private readonly IInventoryGateway _inventoryGateway;
     private readonly IUnitOfWork _uow;
     private readonly IPublisher _publisher;
+    private readonly HoldPeriod _hold;
 
     public CreateBookingCommandHandler(
         IInventoryGateway inventoryGateway,
         IUnitOfWork uow,
-        IPublisher publisher)
+        IPublisher publisher, HoldPeriod hold)
     {
         _inventoryGateway = inventoryGateway;
         _uow = uow;
         _publisher = publisher;
+        _hold = hold;
     }
 
     async Task IRequestHandler<CreateBookingCommand>.Handle(CreateBookingCommand request, CancellationToken ct)
@@ -36,7 +39,7 @@ public class CreateBookingCommandHandler : IRequestHandler<CreateBookingCommand>
             .WithId(request.BookingId)
             .ForGuest(request.GuestId)
             .InPeriod(request.CheckIn, request.CheckOut)
-            .Build();
+            .Build(_hold);
 
         foreach (var i in request.Items)
             booking.AddLineItem(i.RoomId, i.Adults, i.Children, i.Nights, i.PricePerNight);
@@ -49,7 +52,7 @@ public class CreateBookingCommandHandler : IRequestHandler<CreateBookingCommand>
         {
             // The availability read is advisory; acquiring the hold is the atomic decision.
             foreach (var roomId in roomIds)
-                await _inventoryGateway.ReserveAsync(booking.Id, roomId, booking.CheckInDate, booking.CheckOutDate, ct);
+                await _inventoryGateway.ReserveAsync(booking.Id, roomId, booking.CheckInDate, booking.CheckOutDate, booking.PaymentDeadlineUtc, ct);
             await _uow.Bookings.AddAsync(booking, ct);
             // The scoped publish endpoint stages the saga trigger in the EF bus
             // outbox. Both the booking and the trigger commit in one save.

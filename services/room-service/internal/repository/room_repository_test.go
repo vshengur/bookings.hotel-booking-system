@@ -178,9 +178,13 @@ func TestExpiredHoldDoesNotBlockAndCannotBeConfirmed(t *testing.T) {
 	if available, err := repo.CheckAvailability(1, checkIn, checkOut); err != nil || !available {
 		t.Fatalf("expiry must take effect before cleanup: %v", err)
 	}
-	rooms, _, err := repo.Search(&models.SearchRoomsRequest{CheckIn: &checkIn, CheckOut: &checkOut})
-	if err != nil || len(rooms) != 1 {
-		t.Fatalf("search must include expired holds before cleanup: %v", err)
+	var room models.Room
+	if err := db.First(&room, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	rooms, _, err := repo.Search(&models.SearchRoomsRequest{HotelID: room.HotelID, CheckIn: &checkIn, CheckOut: &checkOut})
+	if err != nil || len(rooms) != 1 || rooms[0].ID != room.ID {
+		t.Fatalf("search must include the expired room before cleanup: %v", err)
 	}
 	if _, err := repo.ReserveRoom(1, checkIn, checkOut, "new-owner", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)

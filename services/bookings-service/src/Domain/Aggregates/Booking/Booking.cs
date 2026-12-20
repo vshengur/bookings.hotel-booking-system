@@ -23,6 +23,8 @@ public sealed class Booking : Entity, IAggregateRoot
     public DateOnly CheckOutDate { get; private set; }
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
+    public int HoldMinutes { get; private set; }
+    public DateTime PaymentDeadlineUtc => CreatedAtUtc.AddMinutes(HoldMinutes);
     public DateTime? ConfirmedAtUtc { get; private set; }
     public DateTime? CancelledAtUtc { get; private set; }
     public IReadOnlyCollection<BookingLineItem> Items => new ReadOnlyCollection<BookingLineItem>(_items);
@@ -30,7 +32,7 @@ public sealed class Booking : Entity, IAggregateRoot
 
     private Booking() { } // ��� ORM
 
-    private Booking(Guid id, Guid guestId, DateOnly checkIn, DateOnly checkOut)
+    private Booking(Guid id, Guid guestId, DateOnly checkIn, DateOnly checkOut, HoldPeriod? hold)
         :base()
     {
         Id = id;
@@ -38,20 +40,23 @@ public sealed class Booking : Entity, IAggregateRoot
         CheckInDate = checkIn;
         CheckOutDate = checkOut;
         Status = BookingStatus.Created;
-        CreatedAtUtc = DateTime.UtcNow;
+        // Match PostgreSQL's microsecond precision before contacting room-service.
+        var now = DateTime.UtcNow;
+        CreatedAtUtc = now.AddTicks(-(now.Ticks % 10));
+        HoldMinutes = hold?.Minutes ?? HoldPeriod.DefaultMinutes;
 
         AddEvent(new BookingCreatedDomainEvent(Id, GuestId, CheckInDate, CheckOutDate));
     }
 
     // Factory-�����
-    public static Booking Create(Guid bookingId, Guid guestId, DateOnly checkIn, DateOnly checkOut)
+    public static Booking Create(Guid bookingId, Guid guestId, DateOnly checkIn, DateOnly checkOut, HoldPeriod? hold = null)
     {
         if (checkIn >= checkOut)
             throw new BusinessRuleException("Check-out must be after check-in");
         if (bookingId == Guid.Empty) throw new BusinessRuleException("Booking id required");
         if (guestId == Guid.Empty) throw new BusinessRuleException("Guest id required");
 
-        return new Booking(bookingId, guestId, checkIn, checkOut);
+        return new Booking(bookingId, guestId, checkIn, checkOut, hold);
     }
 
     public void AddLineItem(long roomId, int adults, int children, int nights, Money pricePerNight)

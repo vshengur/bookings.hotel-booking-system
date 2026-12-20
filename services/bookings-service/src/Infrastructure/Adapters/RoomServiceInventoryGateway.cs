@@ -63,12 +63,13 @@ public class RoomServiceInventoryGateway : IInventoryGateway
         long roomId,
         DateOnly checkIn,
         DateOnly checkOut,
+        DateTime deadlineUtc,
         CancellationToken ct)
     {
         var request = new ReserveRoomRequest(
             $"{checkIn:yyyy-MM-dd}T00:00:00Z",
             $"{checkOut:yyyy-MM-dd}T00:00:00Z",
-            bookingId.ToString());
+            bookingId.ToString(), deadlineUtc);
 
         using var response = await _httpClient.PostAsJsonAsync(
             $"/api/rooms/{roomId}/reserve",
@@ -76,7 +77,12 @@ public class RoomServiceInventoryGateway : IInventoryGateway
             ct);
 
         if (response.IsSuccessStatusCode)
+        {
+            var hold = await response.Content.ReadFromJsonAsync<HoldResponse>(cancellationToken: ct);
+            if (hold?.ReservedUntil?.UtcDateTime != deadlineUtc)
+                throw new BusinessRuleException("Room hold deadline differs from the booking.");
             return;
+        }
 
         var error = await ReadErrorAsync(response, ct);
         _logger.LogWarning(
@@ -148,7 +154,10 @@ public class RoomServiceInventoryGateway : IInventoryGateway
     private sealed record ReserveRoomRequest(
         [property: JsonPropertyName("check_in")] string CheckIn,
         [property: JsonPropertyName("check_out")] string CheckOut,
-        [property: JsonPropertyName("booking_reference")] string BookingReference);
+        [property: JsonPropertyName("booking_reference")] string BookingReference,
+        [property: JsonPropertyName("reserved_until")] DateTime ReservedUntil);
+
+    private sealed record HoldResponse([property: JsonPropertyName("reserved_until")] DateTimeOffset? ReservedUntil);
 
     private sealed record ReleaseRoomRequest(
         [property: JsonPropertyName("booking_reference")] string BookingReference);

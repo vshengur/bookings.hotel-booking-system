@@ -11,7 +11,7 @@ public class InventoryGatewaySimulated : IInventoryGateway
     public Task CheckAvailabilityAsync(long roomId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct)
         => Task.CompletedTask;
 
-    public Task ReserveAsync(Guid bookingId, long roomId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct)
+    public Task ReserveAsync(Guid bookingId, long roomId, DateOnly checkIn, DateOnly checkOut, DateTime deadlineUtc, CancellationToken ct)
         => Task.CompletedTask;
 
     public Task ReleaseAsync(Guid bookingId, long roomId, CancellationToken ct)

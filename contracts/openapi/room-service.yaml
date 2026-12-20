@@ -121,6 +121,10 @@ components:
       type: object
       required: [check_in, check_out, booking_reference]
       properties:
+        reserved_until:
+          type: string
+          format: date-time
+          description: Absolute payment deadline from bookings-service, in the future and at most 24 hours away. Legacy callers default to 15 minutes. Retries never extend an existing hold.
         check_in: { type: string, format: date-time }
         check_out: { type: string, format: date-time }
         booking_reference:

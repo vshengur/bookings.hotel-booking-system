@@ -104,7 +104,7 @@ type RoomAvailability struct {
 	Status           string     `json:"status" gorm:"not null;size:50;default:'available'"` // available, reserved, blocked, occupied
 	BookingID        *int64     `json:"booking_id,omitempty" gorm:"index"`
 	BookingReference *string    `json:"booking_reference,omitempty" gorm:"size:64;index"`
-	ReservedUntil    *time.Time `json:"reserved_until,omitempty"` // For temporary holds (15 min)
+	ReservedUntil    *time.Time `json:"reserved_until,omitempty"` // Nil after confirmation
 	CreatedAt        time.Time  `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt        time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 }

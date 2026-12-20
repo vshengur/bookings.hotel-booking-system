@@ -10,6 +10,8 @@ using MassTransit.Testing;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using BookingService.Application.Interfaces;
+using BookingService.Domain.Aggregates.Booking;
 using BookingService.Infrastructure.Messaging.MassTransit;
 using Bookings.Contracts;
 
@@ -25,8 +27,14 @@ public class MongoCompressionCompatibilityTests
             Assert.Ignore("Set BOOKING_TEST_MONGO_URI to an isolated MongoDB instance");
         BsonSerializer.TryRegisterSerializer(new GuidSerializer(GuidRepresentation.Standard));
         var database = "booking_saga_test_" + Guid.NewGuid().ToString("N");
+        var id = Guid.NewGuid();
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5));
+        var booking = Booking.Create(id, Guid.NewGuid(), day, day.AddDays(1));
+        var repository = new Mock<IBookingRepository>();
+        repository.Setup(x => x.GetAsync(id, It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(booking);
         await using var provider = new ServiceCollection()
             .AddSingleton(Mock.Of<IMediator>())
+            .AddSingleton(repository.Object)
             .AddMassTransitTestHarness(x =>
             {
                 x.AddDelayedMessageScheduler();
@@ -44,7 +52,6 @@ public class MongoCompressionCompatibilityTests
         {
             await harness.Start();
             var saga = harness.GetSagaStateMachineHarness<BookingStateMachine, BookingState>();
-            var id = Guid.NewGuid();
             await harness.Bus.Publish(new CreateBooking(id));
             Assert.That(await saga.Exists(id, x => x.AwaitingPayment), Is.Not.Null);
             using var client = new MongoClient(uri);

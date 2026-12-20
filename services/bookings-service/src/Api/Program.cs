@@ -54,7 +54,7 @@ builder.Host.UseSerilogConfig();
 
 // ───── Слои ─────
 builder.Services
-    .AddApplication()
+    .AddApplication(builder.Configuration["Booking:HoldMinutes"])
     .AddInfrastructure(builder.Configuration);
 
 // Validate booking requests through auth-service

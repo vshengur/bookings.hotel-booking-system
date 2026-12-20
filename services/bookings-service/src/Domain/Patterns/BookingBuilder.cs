@@ -20,6 +20,6 @@ namespace BookingService.Domain.Patterns
             return this;
         }
 
-        public Booking Build() => Booking.Create(_id, _userId, _checkIn, _checkOut);
+        public Booking Build(HoldPeriod hold) => Booking.Create(_id, _userId, _checkIn, _checkOut, hold);
     }
 }

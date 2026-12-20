@@ -35,7 +35,10 @@ public class CreateBookingCommandHandlerTests
 
         var publisher = new Mock<IPublisher>();
 
-        using var provider = new ServiceCollection().AddLogging().AddApplication()
+        Booking saved = null!;
+        repository.Setup(x => x.AddAsync(It.IsAny<Booking>(), It.IsAny<CancellationToken>()))
+            .Callback<Booking, CancellationToken>((booking, _) => saved = booking).Returns(Task.CompletedTask);
+        using var provider = new ServiceCollection().AddLogging().AddApplication("7")
             .AddSingleton(inventoryGateway.Object).AddSingleton(unitOfWork.Object).AddSingleton(publisher.Object)
             .BuildServiceProvider();
         var requestHandler = provider.GetRequiredService<ISender>();
@@ -56,8 +59,9 @@ public class CreateBookingCommandHandlerTests
         inventoryGateway.Verify(
             x => x.CheckAvailabilityAsync(101, command.CheckIn, command.CheckOut, It.IsAny<CancellationToken>()),
             Times.Once);
+        Assert.That(saved.PaymentDeadlineUtc, Is.EqualTo(saved.CreatedAtUtc.AddMinutes(7)));
         inventoryGateway.Verify(
-            x => x.ReserveAsync(bookingId, 101, command.CheckIn, command.CheckOut, It.IsAny<CancellationToken>()),
+            x => x.ReserveAsync(bookingId, 101, command.CheckIn, command.CheckOut, saved.PaymentDeadlineUtc, It.IsAny<CancellationToken>()),
             Times.Once);
         repository.Verify(x => x.AddAsync(It.IsAny<Booking>(), It.IsAny<CancellationToken>()), Times.Once);
         unitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);

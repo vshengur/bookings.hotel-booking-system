@@ -2,6 +2,7 @@ using BookingService.Application.Handlers;
 using BookingService.Application.Profiles;
 using BookingService.Application.Validation;
 using BookingService.Application.Commands;
+using BookingService.Domain.Aggregates.Booking;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,8 +12,9 @@ namespace BookingService.Application;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddApplication(this IServiceCollection services)
+    public static IServiceCollection AddApplication(this IServiceCollection services, string? holdMinutes = null)
     {
+        services.AddSingleton(HoldPeriod.Parse(holdMinutes));
         // AutoMapper – собираем все профили из сборки Application
         services.AddAutoMapper(_ => { }, typeof(BookingProfile).Assembly);
 
