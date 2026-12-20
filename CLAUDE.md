@@ -80,16 +80,15 @@ Client → dev-gateway (nginx, PoC)
 Archived (see `archive/`, not built/deployed): `payment-service-go` (Go rewrite of payment-service), `api-gateway-golang` (Go rewrite of api-gateway).
 
 ### Internal gRPC Contracts (`contracts/proto/`)
-None of these are fully wired end-to-end today — verified against actual DI registrations,
-not assumed from the .proto files existing:
+- `guest.proto` — Guest Service implements `GetGuestEmail`. Booking, payment and
+  notification services use `common/GuestDirectory` to check contact availability.
 - `auth.proto` (`AuthService.ValidateToken`) — **unused**. No client or server implementation
   anywhere in the codebase. Both the active dev-gateway (nginx) and the parked api-gateway
   call auth-service's REST `/validate-token` instead (`AuthenticationMiddleware.cs` in
   api-gateway uses a plain `HttpClient`, not this proto).
 - `payment.proto` (`PaymentService.{Quote, CreateIntent, Refund}`) — **server unimplemented**.
   payment-service never calls `AddGrpc()`/`MapGrpc*()`, despite generating server scaffolding
-  from this proto. A gRPC client exists (`PaymentGatewayGrpc.cs` in bookings-service) but is
-  dead code — DI wires `IPaymentGateway` to `PaymentGatewayHttp` (REST) instead. Payment
+  from this proto. DI wires `IPaymentGateway` to `PaymentGatewayHttp`. Payment
   intent creation is REST end-to-end; see `contracts/events/asyncapi.yaml` for the async
   result path.
 - `availability.proto` (`AvailabilityService.GetOccupancy`) — **client active, server

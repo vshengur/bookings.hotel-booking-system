@@ -7,7 +7,7 @@
 3. Локальный Minikube с Helm и Argo CD работает. Проверены обновление и откат образов на закреплённом коммите чарта, сохранность PVC и базовый доступ. [Запуск и откат](deploy/README.md#local-image-releases-with-argo-cd).
 4. В Minikube проверены два Google-аккаунта, реальный 15-минутный таймаут, сборка шести образов и откат Git-ревизии. [Сценарии UI](POC_RUNBOOK.md#ui-kubernetes).
 5. Проверены одновременная оплата и отмена, SignalR WebSocket, старые платежи и очередь ошибок. Закрыт пункт 3.7. [Восстановление после остановки bookings-service](deploy/README.md#inventory-recovery-test) проверено для подтверждения и отмены.
-6. Релиз 34 в Minikube использует локальный Helm-чарт 0.5.0. Argo CD управляет 21 развёртыванием и девятью PVC. [Guest Service](services/guest-service/README.md) обслуживает профили через основной Gateway. [Notification Service](services/notification-service/README.md) получает адрес по gRPC и отправляет тестовые письма в Mailpit.
+6. Релиз 36 в Minikube использует локальный Helm-чарт 0.6.0. Argo CD управляет 21 развёртыванием и девятью PVC. [Guest Service](services/guest-service/README.md) обслуживает профили через основной Gateway. [Notification Service](services/notification-service/README.md) получает адрес по gRPC и отправляет тестовые письма в Mailpit.
 7. После каждого завершённого этапа проверяем изменения, делаем тематические коммиты, отправляем их в рабочую ветку и сверяем SHA на GitHub. Для `poc-roadmap-sync` настроен [CI](.github/workflows/ci.yml). Девять старых тестовых платежей остаются без изменений до решения о корректировке.
 
 
@@ -297,7 +297,7 @@
 
 **Файлы:**
 - [PaymentController.cs](services/payment-service/src/PaymentService.API/Controllers/PaymentController.cs)
-- [PaymentGatewayGrpc.cs](services/payment-service/Infrastructure/Gateways/PaymentGatewayGrpc.cs)
+- [PaymentGatewayHttp.cs](services/bookings-service/src/Infrastructure/Adapters/PaymentGatewayHttp.cs)
 - [main.go](services/payment-service-go/main.go)
 - [PaymentSettings.cs](services/payment-service/src/PaymentService.Application/Configuration/PaymentSettings.cs) (PAY-001)
 - [PspSettings.cs](services/payment-service/src/PaymentService.Application/Configuration/PspSettings.cs) (PAY-001)
@@ -328,13 +328,13 @@
   - [ ] Rate limiting для webhook endpoint
 
 - [ ] **4.3. Улучшить Quote API**
-  - [ ] Получать реальный email гостя (TODO в PaymentGatewayGrpc.cs:46)
-  - [ ] Получать currency из конфигурации (TODO в PaymentGatewayGrpc.cs:49)
+  - [x] Проверять реальный email через [общий клиент](common/GuestDirectory/GuestDirectory.cs). В тестовый PSP и ответы API брони и платежа адрес не передаётся
+  - [ ] Уточнить конфигурацию валют для quote. Текущий HTTP-адаптер берёт валюту из брони
   - [ ] Добавить breakdown: subtotal, taxes, fees, discounts
   - [ ] Кеширование price list
 
 - [ ] **4.4. Refund Processing**
-  - [ ] Добавить параметр `amount` в refund interface (TODO в PaymentGatewayGrpc.cs:77)
+  - [ ] Добавить параметр `amount` для частичного возврата в IPaymentGateway
   - [ ] Поддержка partial refunds
   - [ ] Cancellation policy (полный/частичный возврат в зависимости от даты)
   - [ ] Расчет комиссий при возврате
@@ -481,7 +481,7 @@
 ---
 
 ### 7. Управление гостями (Guest Management)
-**Статус** — [базовый сервис](services/guest-service/README.md) на Go развёрнут отдельно в Minikube. Подключение основного Gateway, первого входа и UI остаётся в плане.
+**Статус** — [базовый сервис](services/guest-service/README.md) на Go подключён к Gateway, UI, Booking, Payment и Notification. Далее запланированы история гостя и управление персональными данными.
 
 #### Задачи:
 
@@ -513,13 +513,13 @@
   - [ ] Data retention policy
   - [ ] Consent management
 
-- [ ] **7.5. Integration**
+- [x] **7.5. Integration**
   - [x] gRPC метод [GetGuestEmail](contracts/proto/guest/v1/guest.proto) с отдельным ключом
   - [x] Подключить чарт 0.4.0 к Argo CD и проверить Gateway с действующей Google-сессией
   - [x] Повторить изоляцию профиля, брони, оплаты и уведомлений со вторым Google-аккаунтом
   - [x] Создание при первом входе и редактирование в UI. Если в Google нет фамилии, гость дополняет профиль вручную
-  - [ ] gRPC клиент в Booking Service
-  - [ ] gRPC клиент в Payment Service
+  - [x] gRPC клиент в Booking Service для просмотра контакта владельца брони
+  - [x] gRPC клиент в Payment Service для просмотра контакта по существующему платежу
   - [x] Notification Service получает email через gRPC. В Mailpit используется только синтетический адрес
 
 - [ ] **7.6. Guest History**
@@ -1021,6 +1021,7 @@
 - [x] Релиз 33 перевёл два профиля на зашифрованное хранение. Все девять PVC сохранили UID. Подтверждены отказ отката к релизу 32 и успешная предварительная проверка возврата с 34 на 33.
 - [x] Релиз 34 добавил выбор типа номера и этажа. В Google-сессии p95 для 100 чтений составил 8,1 мс. В коротком UI-прогоне освобождены все четыре номера. Проверены SignalR, gRPC и 10 писем. Аудит показал 58 согласованных броней, 9 Legacy, 42 уведомления без пропусков, 68 писем и ноль ожидающих операций. [Отчёт](.tasks/GUEST-001_basic-guest-service/test-report.md).
 - [x] Восстановить дамп временной БД профилей и проверить открытие только с исходным ключом.
+- [x] Релизы 35–36. На чарте 0.6.0 все три сервиса используют общий клиент Guest Service. В Google-сессии проверены оба статуса контакта, SignalR и конкурентные брони. Сверены 10 писем. Аудит показал 62 согласованные брони, 9 Legacy, 47 уведомлений без пропусков и 78 отправленных писем. [Отчёт](.tasks/GUEST-001_basic-guest-service/test-report.md).
 - [ ] Проверить защиту диска Docker, исторических копий и WAL, а также отдельное резервирование ключа Minikube. Проверка BitLocker требует административных прав.
 
 Открытые задачи после PoC включают выбор PSP, quote/refund и внешнюю почту.

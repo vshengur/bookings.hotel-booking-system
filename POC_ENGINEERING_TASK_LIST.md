@@ -281,7 +281,7 @@ Services:
 
 Main files:
 
-- `services/bookings-service/src/Infrastructure/Adapters/PaymentGatewayGrpc.cs`
+- `services/bookings-service/src/Infrastructure/Adapters/PaymentGatewayHttp.cs`
 - `services/payment-service/src/PaymentService.API/Controllers/PaymentController.cs`
 
 What to do:

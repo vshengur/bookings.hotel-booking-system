@@ -10,7 +10,7 @@
 | GET /api/auth/health | Публичный в PoC, перед публикацией закрыть |
 | POST /api/guests, GET и PUT /api/guests/me | В Compose и начиная с чарта 0.4.0 только владелец. ID и email определяет auth-service. В теле запроса эти поля запрещены |
 | GET /api/guests/{id} | В Compose и начиная с чарта 0.4.0 только admin. Гость обращается через /me |
-| guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key. Gateway не публикует этот порт, /health и /metrics Guest Service |
+| guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key для Booking, Payment и Notification. Gateway не публикует этот порт, /health и /metrics Guest Service |
 | GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |
 | GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
@@ -19,14 +19,14 @@
 | POST /api/pricing/room-price и PUT, DELETE /api/pricing/room-price/{id} | admin |
 | GET /api/pricingrules/{id}, /active, /type/{ruleType}, POST /api/pricingrules, PUT, DELETE /api/pricingrules/{id} | admin |
 | POST /api/booking, GET /api/bookings?guestId=… | guestId совпадает с sub или admin |
-| GET /api/booking/{id}, POST /api/booking/{id}/cancel | Владелец или admin, чужая бронь возвращает 404 |
+| GET /api/booking/{id}, POST /api/booking/{id}/cancel | Владелец или admin, чужая бронь возвращает 404. GET с includeContact=true запрашивает статус контакта после проверки доступа |
 | POST /api/booking/{id}/confirm | admin |
 | GET /api/notifications/history, GET /api/booking/notifications | Только собственные последние 30 уведомлений по JWT sub, включая роль admin. Параметр guestId не используется |
 | GET, PUT /api/notifications/preferences | Только владелец. JSON с обязательным логическим полем `emailEnabled`. В PoC только Mailpit |
 | GET /api/notifications/metrics | Только `admin` из проверенного auth-service JWT. Агрегаты SMTP в формате Prometheus, без адресов и идентификаторов. Без сессии 401, для гостя 403 |
 | POST /api/notifications/{id}/read, POST /api/booking/notifications/{id}/read | Только получатель. Повтор возвращает 204 с сохранением первой даты прочтения. Для чужого или отсутствующего ID возвращается 404 |
 | POST /hubs/booking/negotiate, GET, POST, DELETE /hubs/booking | Требуется JWT. На 5174 nginx для WebSocket переносит access_token в Authorization до передачи запроса gateway. Long Polling отправляет заголовок напрямую. Клиентских методов рассылки нет |
-| POST /payment/intent | Владелец или admin может получить существующее намерение. Создание только из bookings |
+| POST /payment/intent | Владелец или admin может получить существующее намерение. При includeContact=true поиск идёт по владельцу из Booking. Внутреннее создание только из bookings, без поиска контакта |
 | POST /payment/refund/{bookingId} | Только bookings с внутренним ключом |
 | GET /poc-check | Страница UI для авторизованного гостя только на http://localhost:5174 при пустом VITE_GATEWAY_URL. Сервисы проверяют доступ независимо от UI |
 | POST /payment/simulate/{bookingId} | Владелец или admin, только Development при включённой симуляции. Новый результат принимается до дедлайна в AwaitingPayment |
