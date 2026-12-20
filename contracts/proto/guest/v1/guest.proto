@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package guest.v1;
+
+option go_package = "github.com/vshengur/bookings.guest-service/gen/guest/v1;guestv1";
+
+service GuestService {
+  rpc GetGuestEmail(GetGuestEmailRequest) returns (GetGuestEmailResponse);
+}
+
+message GetGuestEmailRequest {
+  string guest_id = 1;
+}
+
+message GetGuestEmailResponse {
+  string email = 1;
+}

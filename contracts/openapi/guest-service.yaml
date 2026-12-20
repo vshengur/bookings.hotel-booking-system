@@ -1,0 +1,95 @@
+openapi: 3.0.3
+info:
+  title: Guest profiles
+  version: 1.0.0
+security:
+  - bearer: []
+paths:
+  /api/guests:
+    post:
+      summary: Create a profile for the authenticated subject
+      requestBody:
+        $ref: '#/components/requestBodies/Profile'
+      responses:
+        '201': { $ref: '#/components/responses/Guest' }
+        '400': { description: Invalid profile or unsupported fields }
+        '401': { description: Invalid session }
+        '409': { description: Profile already exists }
+        '503': { description: Dependency unavailable }
+  /api/guests/me:
+    get:
+      summary: Read the current guest profile
+      responses:
+        '200': { $ref: '#/components/responses/Guest' }
+        '401': { description: Invalid session }
+        '404': { description: Profile does not exist }
+        '503': { description: Dependency unavailable }
+    put:
+      summary: Replace editable profile fields, clearing omitted optional data
+      requestBody:
+        $ref: '#/components/requestBodies/Profile'
+      responses:
+        '200': { $ref: '#/components/responses/Guest' }
+        '400': { description: Invalid profile or unsupported fields }
+        '401': { description: Invalid session }
+        '404': { description: Profile does not exist }
+        '503': { description: Dependency unavailable }
+  /api/guests/{id}:
+    get:
+      summary: Administrator lookup by auth-service subject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { $ref: '#/components/responses/Guest' }
+        '400': { description: Invalid identifier }
+        '401': { description: Invalid session }
+        '403': { description: Administrator required }
+        '404': { description: Profile does not exist }
+        '503': { description: Dependency unavailable }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  requestBodies:
+    Profile:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Profile' }
+  responses:
+    Guest:
+      description: Guest profile, identified by the authenticated subject
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Profile' }
+  schemas:
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, id, email, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        email: { type: string, format: email, readOnly: true }
+        firstName: { type: string, minLength: 1, maxLength: 200 }
+        lastName: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: string, pattern: '^(\+[1-9][0-9]{1,14})?$' }
+        dateOfBirth: { type: string, format: date, nullable: true }
+        preferences:
+          type: object
+          description: Optional room preferences. Omit on PUT to keep them or send an empty object to clear them.
+          additionalProperties: false
+          properties:
+            roomType: { type: string, enum: ['', single, double, twin, suite, deluxe, penthouse] }
+            floor: { type: string, enum: ['', low, high] }
+        address:
+          type: object
+          additionalProperties: false
+          properties:
+            street: { type: string, maxLength: 200 }
+            city: { type: string, maxLength: 100 }
+            country: { type: string, maxLength: 100 }
+            postalCode: { type: string, maxLength: 24 }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }

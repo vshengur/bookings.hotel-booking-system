@@ -1,0 +1,5 @@
+.env*
+*.exe
+*_test.go
+guest-service
+.git
