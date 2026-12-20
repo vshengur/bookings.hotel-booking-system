@@ -13,11 +13,6 @@ func main() {
 	// Загрузка конфигурации
 	config.LoadConfig()
 
-	if config.AppConfig.RunMode == "dev" {
-		// Логирование загруженных данных (безопасно для проверки, но не для секрета!)
-		log.Printf("Loaded configuration: %+v\n", config.AppConfig)
-	}
-
 	// Использование конфигурации
 	if config.AppConfig.JWTSecret == "" {
 		log.Fatal("JWT Secret is required but not found!")

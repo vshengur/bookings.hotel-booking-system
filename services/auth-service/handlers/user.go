@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"gorm.io/gorm"
 	"net/http"
 	"strconv"
 
@@ -9,27 +11,37 @@ import (
 	"github.com/vshengur/bookings.auth-service/repository"
 )
 
+type userRequest struct {
+	Email    string `json:"email" binding:"required,email"`
+	FullName string `json:"fullName" binding:"required,max=200"`
+	Role     string `json:"role" binding:"omitempty,max=50"`
+}
+
 type UserHandler struct {
 	UserRepo repository.UserRepository
 }
 
 // Получение списка пользователей
 func (h *UserHandler) GetAllUsers(c *gin.Context) {
-	users := h.UserRepo.GetAllUsers()
+	users, err := h.UserRepo.GetAllUsers()
+	if err != nil {
+		userRepositoryError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, users)
 }
 
 // Получение пользователя по ID
 func (h *UserHandler) GetUserByID(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
+	if err != nil || id <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
 		return
 	}
 
-	user := h.UserRepo.GetUserByID(uint(id))
-	if user == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+	user, err := h.UserRepo.GetUserByID(uint(id))
+	if err != nil {
+		userRepositoryError(c, err)
 		return
 	}
 
@@ -38,33 +50,38 @@ func (h *UserHandler) GetUserByID(c *gin.Context) {
 
 // Создание пользователя
 func (h *UserHandler) CreateUser(c *gin.Context) {
-	var user models.User
-	if err := c.ShouldBindJSON(&user); err != nil {
+	var req userRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	h.UserRepo.CreateUser(&user)
-	c.JSON(http.StatusCreated, user)
+	user := models.User{Email: req.Email, FullName: req.FullName, Role: req.Role}
+	created, err := h.UserRepo.CreateUser(&user)
+	if err != nil {
+		userRepositoryError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, created)
 }
 
 // Обновление пользователя
 func (h *UserHandler) UpdateUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
+	if err != nil || id <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
 		return
 	}
 
-	var updatedUser models.User
-	if err := c.ShouldBindJSON(&updatedUser); err != nil {
+	var req userRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	user := h.UserRepo.UpdateUser(uint(id), &updatedUser)
-	if user == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+	user, err := h.UserRepo.UpdateUser(uint(id), &models.User{Email: req.Email, FullName: req.FullName, Role: req.Role})
+	if err != nil {
+		userRepositoryError(c, err)
 		return
 	}
 
@@ -74,15 +91,23 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 // Удаление пользователя
 func (h *UserHandler) DeleteUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
+	if err != nil || id <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
 		return
 	}
 
-	if !h.UserRepo.DeleteUser(uint(id)) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+	if err := h.UserRepo.DeleteUser(uint(id)); err != nil {
+		userRepositoryError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusNoContent, nil)
+}
+
+func userRepositoryError(c *gin.Context, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "User storage unavailable"})
 }

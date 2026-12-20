@@ -14,7 +14,7 @@ pricing-service: the first test added also sets up the pattern for the rest.
   this pattern if the schema gets more complex — room-service uses versioned SQL files
   under `migrations/` instead, that's the pattern to follow for anything bigger than this.
 - Two independent implementations of "is this token valid": REST `handlers/token.go`
-  (`GET /validate-token`) and the unused gRPC `contracts/proto/auth.proto` — see root
+  (`GET /validate-token`) and the unused gRPC `contracts/proto/auth/v1/auth.proto` — see root
   `CLAUDE.md`'s gRPC Contracts section. If you fix a bug in one, check whether the other
   needs the same fix; they share no code.
 - `config/consul.go` — Consul KV client used only to load config values (`CONSUL_FOLDER`
@@ -30,6 +30,6 @@ pricing-service: the first test added also sets up the pattern for the rest.
 - `contracts/openapi/auth-service.yaml` — every route dev-gateway proxies at `/api/auth/*`
   (`/login`, `/callback`, `/validate-token`, `/users*`). Keep it in sync with
   `routes/routes.go` — this file is currently the only documentation of this REST surface.
-- `contracts/proto/auth.proto` — exists but unimplemented here (no generated server, no
+- `contracts/proto/auth/v1/auth.proto` — exists but unimplemented here (no generated server, no
   handler). Don't add a REST endpoint AND wire this proto for the same capability without
   deciding which one is canonical first (see the duplication note in the openapi file).

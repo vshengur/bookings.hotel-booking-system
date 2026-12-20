@@ -10,7 +10,7 @@ info:
     currently calls).
 
     auth-service also exposes a separate gRPC surface (`ValidateToken`) used internally —
-    see contracts/proto/auth.proto. The REST `/validate-token` below is a second,
+    see contracts/proto/auth/v1/auth.proto. The REST `/validate-token` below is a second,
     independent implementation of the same check; the two are not guaranteed to agree if
     one changes without the other — treat that as a known duplication, not a deliberate
     two-tier design.

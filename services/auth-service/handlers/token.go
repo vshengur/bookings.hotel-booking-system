@@ -13,7 +13,7 @@ type TokenHandler struct{}
 // ValidateToken проверяет валидность токена
 func (h *TokenHandler) ValidateToken(c *gin.Context) {
 	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" {
+	if !strings.HasPrefix(authHeader, "Bearer ") {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header missing"})
 		return
 	}

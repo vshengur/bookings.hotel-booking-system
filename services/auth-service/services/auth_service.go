@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"log"
 
 	goauth2 "golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -29,8 +28,8 @@ func NewAuthService(clientID, clientSecret, redirectURL string) *AuthService {
 	}
 }
 
-func (a *AuthService) GenerateAuthURL() string {
-	return a.oauthConfig.AuthCodeURL("state-token", goauth2.AccessTypeOffline)
+func (a *AuthService) GenerateAuthURL(state string) string {
+	return a.oauthConfig.AuthCodeURL(state, goauth2.AccessTypeOffline)
 }
 
 func (a *AuthService) HandleGoogleCallback(code string) (*models.User, error) {
@@ -39,8 +38,6 @@ func (a *AuthService) HandleGoogleCallback(code string) (*models.User, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to exchange token: %w", err)
 	}
-
-	log.Println("Google auth token :", token)
 
 	// Создание HTTP клиента с токеном
 	client := a.oauthConfig.Client(context.Background(), token)

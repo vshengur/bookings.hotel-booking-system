@@ -40,7 +40,7 @@ go test ./... -v -run TestName   # single test
 
 Auth Service gRPC codegen:
 ```bash
-protoc --go_out=. --go-grpc_out=. ../../contracts/proto/auth.proto
+protoc --go_out=. --go-grpc_out=. ../../contracts/proto/auth/v1/auth.proto
 ```
 
 ### Gateway (PoC)

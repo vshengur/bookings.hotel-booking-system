@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"errors"
+	"github.com/google/uuid"
 	"time"
 
 	"github.com/dgrijalva/jwt-go"
@@ -9,6 +11,9 @@ import (
 )
 
 func GenerateJWT(user *models.User) (string, error) {
+	if config.AppConfig.JWTSecret == "" {
+		return "", errors.New("JWT secret missing")
+	}
 	claims := jwt.MapClaims{
 		"sub":   user.UserID, // stable UUID — used as guestId in bookings-service
 		"email": user.Email,
@@ -28,7 +33,7 @@ func ValidateJWT(tokenString string) (jwt.MapClaims, error) {
 	// Разбор токена
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		// Проверка метода подписи
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if len(secret) == 0 || token.Method != jwt.SigningMethodHS256 {
 			return nil, jwt.NewValidationError("Unexpected signing method", jwt.ValidationErrorSignatureInvalid)
 		}
 		return secret, nil
@@ -50,6 +55,11 @@ func ValidateJWT(tokenString string) (jwt.MapClaims, error) {
 		return nil, jwt.NewValidationError("Token has expired", jwt.ValidationErrorClaimsInvalid)
 	}
 
+	sub, _ := claims["sub"].(string)
+	id, err := uuid.Parse(sub)
+	if err != nil || id == uuid.Nil {
+		return nil, errors.New("invalid subject")
+	}
 	return claims, nil
 }
 
