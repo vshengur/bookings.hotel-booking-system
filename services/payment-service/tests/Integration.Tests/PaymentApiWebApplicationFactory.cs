@@ -40,12 +40,14 @@ public sealed class PaymentApiWebApplicationFactory : WebApplicationFactory<Paym
         {
             var settings = new Dictionary<string, string?>
             {
+                ["BOOKING_SERVICE_KEY"] = "integration-only",
                 ["ConnectionStrings:Db"] = "Host=localhost;Database=ignored;Username=ignored;Password=ignored",
                 ["RabbitMq:Host"] = "localhost",
                 ["RabbitMq:VirtualHost"] = "/",
                 ["RabbitMq:Username"] = "guest",
                 ["RabbitMq:Password"] = "guest",
                 ["Psp:ApiKey"] = "test-key",
+                ["Psp:WebhookSecret"] = "test-webhook-secret",
                 ["Psp:BaseUrl"] = "https://psp.test",
                 ["Payment:ReturnUrl"] = "https://example.test/return",
                 ["Payment:CancelUrl"] = "https://example.test/cancel",
@@ -96,6 +98,7 @@ public sealed class PaymentApiWebApplicationFactory : WebApplicationFactory<Paym
                 .Where(d => d.ServiceType == typeof(IHostedService))
                 .Where(d => d.ImplementationType is not null
                             && (d.ImplementationType.FullName?.Contains("Hangfire", StringComparison.OrdinalIgnoreCase) == true
+                                || d.ImplementationType.FullName?.Contains("WebhookOutboxWorker", StringComparison.OrdinalIgnoreCase) == true
                                 || d.ImplementationType.FullName?.Contains("MassTransit", StringComparison.OrdinalIgnoreCase) == true))
                 .ToList();
 
@@ -111,6 +114,10 @@ public sealed class PaymentApiWebApplicationFactory : WebApplicationFactory<Paym
             PublishEndpointMock
                 .Setup(x => x.Publish(It.IsAny<PaymentIntentCreated>(), It.IsAny<CancellationToken>()))
                 .Callback<PaymentIntentCreated, CancellationToken>((msg, _) => PublishedMessages.Enqueue(msg))
+                .Returns(Task.CompletedTask);
+
+            PublishEndpointMock.Setup(x => x.Publish(It.IsAny<PaymentStatusChanged>(), It.IsAny<CancellationToken>()))
+                .Callback<PaymentStatusChanged, CancellationToken>((msg, _) => PublishedMessages.Enqueue(msg))
                 .Returns(Task.CompletedTask);
 
             services.RemoveAll<PaymentServiceProviderClient>();

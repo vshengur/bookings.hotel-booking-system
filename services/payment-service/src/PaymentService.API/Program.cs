@@ -42,15 +42,20 @@ var rabbitMq = builder.Configuration
     .GetSection(RabbitMqSettings.SectionName)
     .Get<RabbitMqSettings>() ?? new RabbitMqSettings();
 
+var isTesting = builder.Environment.IsEnvironment("Testing");
+
 builder.Services
     .AddApplication()
-    .AddInfrastructure(connStr, rabbitMq, availabilityService);
+    .AddInfrastructure(connStr, rabbitMq, availabilityService, isTesting);
 
 builder.Services.AddScoped<IPaymentIntentService, PaymentIntentService>();
+builder.Services.AddScoped<PaymentOutcomeService>();
+builder.Services.AddHostedService<WebhookOutboxWorker>();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+builder.Services.AddHttpClient();
 var app = builder.Build();
 
 app.UseSerilogRequestLogging();
@@ -62,7 +67,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-if (!app.Environment.IsEnvironment("Testing"))
+if (!isTesting)
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
@@ -70,7 +75,11 @@ if (!app.Environment.IsEnvironment("Testing"))
 }
 
 app.MapControllers();
-app.MapHangfireDashboard("/hangfire");
+
+if (!isTesting)
+{
+    app.MapHangfireDashboard("/hangfire");
+}
 
 app.Run();
 

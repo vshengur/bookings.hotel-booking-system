@@ -27,7 +27,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         string connectionString,
         RabbitMqSettings rabbitMq,
-        string availabilityService)
+        string availabilityService,
+        bool isTesting = false)
     {
         services.AddDbContext<PaymentDbContext>(o => o
             .UseNpgsql(connectionString)
@@ -55,7 +56,7 @@ public static class DependencyInjection
         {
             m.UsingRabbitMq((ctx, cfg) =>
             {
-                cfg.Host(rabbitMq.Host, rabbitMq.VirtualHost, h =>
+                cfg.Host(new Uri($"rabbitmq://{rabbitMq.Host}:{rabbitMq.Port}"), rabbitMq.VirtualHost, h =>
                 {
                     h.Username(rabbitMq.Username);
                     h.Password(rabbitMq.Password);
@@ -63,24 +64,30 @@ public static class DependencyInjection
             });
         });
 
-        services.AddHangfire(cfg =>
+        if (!isTesting)
         {
-            cfg.SetDataCompatibilityLevel(CompatibilityLevel.Version_170)
-                .UseSimpleAssemblyNameTypeSerializer()
-                .UseRecommendedSerializerSettings()
-                .UsePostgreSqlStorage(
-                    cf => cf.UseNpgsqlConnection(connectionString),
-                    options: new PostgreSqlStorageOptions
-                    {
-                        QueuePollInterval = TimeSpan.FromSeconds(3),
-                        PrepareSchemaIfNecessary = true,
-                        SchemaName = "Hangfire"
-                    })
-                .WithJobExpirationTimeout(TimeSpan.FromHours(1000));
-        }).AddHangfireServer(option =>
-        {
-            option.SchedulePollingInterval = TimeSpan.FromSeconds(1);
-        });
+            // UsePostgreSqlStorage connects eagerly (PrepareSchemaIfNecessary runs schema
+            // DDL immediately), so this can't be swapped out after the fact the way the
+            // DbContext is in PaymentApiWebApplicationFactory — it has to not run at all.
+            services.AddHangfire(cfg =>
+            {
+                cfg.SetDataCompatibilityLevel(CompatibilityLevel.Version_170)
+                    .UseSimpleAssemblyNameTypeSerializer()
+                    .UseRecommendedSerializerSettings()
+                    .UsePostgreSqlStorage(
+                        cf => cf.UseNpgsqlConnection(connectionString),
+                        options: new PostgreSqlStorageOptions
+                        {
+                            QueuePollInterval = TimeSpan.FromSeconds(3),
+                            PrepareSchemaIfNecessary = true,
+                            SchemaName = "Hangfire"
+                        })
+                    .WithJobExpirationTimeout(TimeSpan.FromHours(1000));
+            }).AddHangfireServer(option =>
+            {
+                option.SchedulePollingInterval = TimeSpan.FromSeconds(1);
+            });
+        }
 
         return services;
     }

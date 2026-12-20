@@ -17,11 +17,11 @@ other .NET services rather than inventing a new one.
 - PSP integration: `Infrastructure/PSPClient/PaymentServiceProviderClient.cs` +
   `PaymentRetryPolicy.cs`. `PSP_BASE_URL` env var points at the (simulated) provider.
 - Occupancy/availability: `Infrastructure/Occupancy/OccupancyAdapter.cs` wraps a real gRPC
-  client (`AvailabilityServiceClient`, from `contracts/proto/availability.proto`) behind
+  client (`AvailabilityServiceClient`, from `contracts/proto/availability/v1/availability.proto`) behind
   `CachedOccupancyService` (5 min cache). This client is genuinely wired in DI — but no
   service in this repo implements the server side, so calling it currently has nowhere to
   land. Don't assume it works end-to-end just because the client code looks complete.
-- This service also generates gRPC **server** scaffolding from `contracts/proto/payment.proto`
+- This service also generates gRPC **server** scaffolding from `contracts/proto/payment/v1/payment.proto`
   (`GrpcServices="Server"` in the .csproj) but never calls `AddGrpc()`/maps it in
   `Program.cs`. Payment intent creation is REST-only in practice
   (`PaymentController` / `PaymentIntentService`). Don't wire up the gRPC server without
@@ -35,5 +35,5 @@ other .NET services rather than inventing a new one.
 - Publishes `PaymentIntentCreated` and `PaymentStatusChanged`
   (`PaymentService.Application.Messages:*`) — see `contracts/events/asyncapi.yaml`.
   `PaymentIntentCreated` has no known consumer right now; don't assume something reacts to it.
-- `contracts/proto/payment.proto`, `contracts/proto/availability.proto` — see the gRPC
+- `contracts/proto/payment/v1/payment.proto`, `contracts/proto/availability/v1/availability.proto` — see the gRPC
   status notes above before treating either as a working contract.

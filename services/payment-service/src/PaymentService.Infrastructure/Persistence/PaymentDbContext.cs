@@ -16,10 +16,18 @@ namespace PaymentService.Infrastructure.Persistence
         public PaymentDbContext(DbContextOptions<PaymentDbContext> opts) : base(opts) { }
 
         public DbSet<PaymentIntent> PaymentIntents => Set<PaymentIntent>();
+        public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
 
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+
+            mb.Entity<WebhookEvent>(e =>
+            {
+                e.HasKey(x => x.EventId);
+                e.Property(x => x.EventId).HasMaxLength(128);
+                e.Property(x => x.Status).HasMaxLength(32);
+            });
 
             mb.Entity<PaymentIntent>(e =>
             {
@@ -52,6 +60,16 @@ namespace PaymentService.Infrastructure.Persistence
 
             return result;
         }
+    }
+
+    public class WebhookEvent
+    {
+        public string EventId { get; set; } = string.Empty;
+        public Guid MessageId { get; set; }
+        public Guid BookingId { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+        public DateTime? PublishedAt { get; set; }
     }
 
     public class PaymentIntent

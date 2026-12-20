@@ -1,4 +1,5 @@
 using MassTransit;
+using FluentValidation;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -31,25 +32,28 @@ public class PaymentIntentService : IPaymentIntentService
     private readonly IPublishEndpoint _bus;
     private readonly PaymentSettings _paymentSettings;
     private readonly ILogger<PaymentIntentService> _logger;
+    private readonly IValidator<CreatePaymentIntentRequest> _validator;
 
     public PaymentIntentService(
         PaymentServiceProviderClient psp,
         PaymentDbContext db,
         IPublishEndpoint bus,
         IOptions<PaymentSettings> paymentOptions,
-        ILogger<PaymentIntentService> logger)
+        ILogger<PaymentIntentService> logger, IValidator<CreatePaymentIntentRequest> validator)
     {
         _psp = psp;
         _db = db;
         _bus = bus;
         _paymentSettings = paymentOptions.Value;
         _logger = logger;
+        _validator = validator;
     }
 
     public async Task<CreatePaymentIntentResult> CreateIntentAsync(
         CreatePaymentIntentRequest request,
         CancellationToken cancellationToken)
     {
+        await _validator.ValidateAndThrowAsync(request, cancellationToken);
         var intent = new PaymentIntent
         {
             Id = Guid.NewGuid(),
@@ -66,7 +70,7 @@ public class PaymentIntentService : IPaymentIntentService
         {
             await _db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
             _db.Entry(intent).State = EntityState.Detached;
 
@@ -88,29 +92,30 @@ public class PaymentIntentService : IPaymentIntentService
                 true);
         }
 
-        // Call real PSP; on failure (PoC: PSP may not be configured), fall back to stub mode.
         string pspJson = string.Empty;
-        try
+        if (!_paymentSettings.EnablePspSimulation)
         {
-            var money = new Bookings.Common.ValueObjects.Money(
-                (request.Amount ?? 0) / 100m, request.Currency ?? "EUR");
+            try
+            {
+                var money = new Bookings.Common.ValueObjects.Money(
+                    (request.Amount ?? 0) / 100m, request.Currency ?? "EUR");
 
-            var payload = new PaymentPayloadBuilder()
-                .OrderId(request.BookingId)
-                .Amount(money)
-                .ReturnUrl(_paymentSettings.ReturnUrl)
-                .CancelUrl(_paymentSettings.CancelUrl)
-                .Build();
+                var payload = new PaymentPayloadBuilder()
+                    .OrderId(request.BookingId)
+                    .Amount(money)
+                    .ReturnUrl(_paymentSettings.ReturnUrl)
+                    .CancelUrl(_paymentSettings.CancelUrl)
+                    .Build();
 
-            pspJson = await _psp.CreateIntentAsync(payload, cancellationToken);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            _logger.LogWarning(ex,
-                "PSP unavailable for booking {BookingId} — using stub PoC mode for intent {IntentId}",
-                request.BookingId, intent.Id);
-            // PoC stub: leave pspJson empty, intent is created in pending state.
-            // Payment will be confirmed via webhook simulation.
+                pspJson = await _psp.CreateIntentAsync(payload, cancellationToken);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                if (cancellationToken.IsCancellationRequested) throw;
+                intent.Status = "failed";
+                await _db.SaveChangesAsync(cancellationToken);
+                throw new PaymentProviderUnavailableException("Payment provider unavailable", 5, ex);
+            }
         }
 
         intent.ProviderRef = string.IsNullOrEmpty(pspJson)

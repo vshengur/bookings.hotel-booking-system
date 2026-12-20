@@ -22,6 +22,18 @@ namespace PaymentService.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PaymentService.Infrastructure.Persistence.WebhookEvent", b =>
+                {
+                    b.Property<string>("EventId").HasMaxLength(128).HasColumnType("character varying(128)").HasColumnName("event_id");
+                    b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
+                    b.Property<Guid>("BookingId").HasColumnType("uuid").HasColumnName("booking_id");
+                    b.Property<string>("Status").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)").HasColumnName("status");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+                    b.Property<DateTime?>("PublishedAt").HasColumnType("timestamp with time zone").HasColumnName("published_at");
+                    b.HasKey("EventId").HasName("pk_webhook_events");
+                    b.ToTable("webhook_events", (string)null);
+                });
+
             modelBuilder.Entity("PaymentService.Infrastructure.Persistence.PaymentIntent", b =>
                 {
                     b.Property<Guid>("Id")

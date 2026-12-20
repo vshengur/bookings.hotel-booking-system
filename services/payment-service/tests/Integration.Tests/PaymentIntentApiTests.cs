@@ -24,7 +24,28 @@ public sealed class PaymentIntentApiTests
     {
         _factory = new PaymentApiWebApplicationFactory();
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Service-Key", "integration-only");
         _factory.ResetHarness();
+    }
+
+    [Test]
+    public async Task SimulatedUnpaidIntentNeedsNoProviderOrRefund()
+    {
+        using var app = _factory.WithWebHostBuilder(builder => builder.UseSetting("Payment:EnablePspSimulation", "true"));
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Service-Key", "integration-only");
+        var id = Guid.NewGuid();
+        var created = await client.PostAsJsonAsync("/payment/intent", new CreatePaymentIntentRequest(id, 100, "EUR"));
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+        Assert.That(_factory.PspHandler.CreateIntentCalls, Is.Zero);
+        var refund = await client.PostAsync($"/payment/refund/{id}", null);
+        Assert.That(refund.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        var repeat = await client.PostAsync($"/payment/refund/{id}", null);
+        Assert.That(repeat.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        Assert.That((await db.PaymentIntents.SingleAsync()).Status, Is.EqualTo("cancelled"));
+        Assert.That(await db.WebhookEvents.CountAsync(), Is.Zero);
     }
 
     [TearDown]
