@@ -77,12 +77,12 @@ spec:
               valueFrom:
                 secretKeyRef: { name: guest-internal-access, key: GUEST_SERVICE_KEY }
             {{- end }}
-            {{- if eq $name "notification-service" }}
-            {{- if $.Values.guestLookup }}
+            {{- if and $.Values.guestLookup (has $name (list "bookings-service" "payment-service" "notification-service")) }}
             - name: GUEST_SERVICE_KEY
               valueFrom:
                 secretKeyRef: { name: guest-internal-access, key: GUEST_SERVICE_KEY }
             {{- end }}
+            {{- if eq $name "notification-service" }}
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.secretName }}, key: postgres-password }

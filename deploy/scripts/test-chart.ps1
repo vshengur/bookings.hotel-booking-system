@@ -17,13 +17,14 @@ if ($storage.Count -ne 1 -or $storage[0] -notmatch '(?m)^  name: guest-service$'
     throw 'Only the guest-service Deployment should receive the profile encryption key.'
 }
 $keyConsumers = @($base -split '(?m)^---\s*\n' | Where-Object { $_ -match 'key: GUEST_SERVICE_KEY' })
-if ($keyConsumers.Count -ne 2 -or !($keyConsumers -match '(?m)^  name: notification-service$') -or
-    !($keyConsumers -match '(?m)^  name: guest-service$')) {
-    throw 'Only guest-service and notification-service should have the guest lookup key.'
+$expectedConsumers = @('guest-service','notification-service','payment-service','bookings-service')
+if ($keyConsumers.Count -ne $expectedConsumers.Count) { throw 'Unexpected guest lookup key distribution.' }
+foreach ($service in $expectedConsumers) {
+    if (!($keyConsumers -match "(?m)^  name: $service$")) { throw "Missing guest lookup key on $service." }
 }
 $legacyStage = (helm @render --set guestLookup=false) -join "`n"
 if ([regex]::Matches($legacyStage,'key: GUEST_SERVICE_KEY').Count -ne 1) {
-    throw 'Staging the older notification service must not require the guest key.'
+    throw 'Staging older clients must not require the guest key.'
 }
 $images = [regex]::Matches($base, 'image: "hotel-booking/([a-z-]+):baseline"')
 if ($images.Count -ne 8 -or [regex]::Matches($base, '(?m)^kind: PersistentVolumeClaim$').Count -ne 9) {

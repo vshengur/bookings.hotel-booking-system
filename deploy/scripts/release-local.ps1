@@ -9,7 +9,7 @@ param(
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$InboxTag,
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$GuestTag,
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$ProfileTag,
-    [Parameter(Mandatory, ParameterSetName='Chart')][ValidatePattern('^([0-9a-f]{40}|0\.[45]\.0)$')][string]$ChartRevision,
+    [Parameter(Mandatory, ParameterSetName='Chart')][ValidatePattern('^([0-9a-f]{40}|0\.[456]\.0)$')][string]$ChartRevision,
     [Parameter(ParameterSetName='Prepared')]
     [Parameter(ParameterSetName='Build')][string[]]$Services = @(),
     [Parameter(Mandatory, ParameterSetName='Prepared')][switch]$UseExisting,
@@ -31,7 +31,9 @@ $gitRepo = 'https://github.com/vshengur/bookings.hotel-booking-system.git'
 $helmRepos = @{
     '0.4.0' = 'http://booking-chart-0-4-0.argocd.svc.cluster.local'
     '0.5.0' = 'http://booking-chart-0-5-0.argocd.svc.cluster.local'
+    '0.6.0' = 'http://booking-chart-0-6-0.argocd.svc.cluster.local'
 }
+$privateCharts = @('0.5.0','0.6.0')
 
 function Test-ReleaseSource($Source) {
     if ($Source.helm.releaseName -cne $profileName -or
@@ -84,7 +86,7 @@ function Get-ImageIds($Source) {
         $guestRef = $refs | Where-Object { $_ -like 'hotel-booking/guest-service:*' }
         $labels = docker exec $profileName docker image inspect --format '{{json .Config.Labels}}' $guestRef | ConvertFrom-Json
         $version = $labels.'org.hotel-booking.guest-storage' ?? '1'
-        $expected = if ($Source.targetRevision -eq '0.5.0') { '2' } else { '1' }
+        $expected = if ($Source.targetRevision -in $privateCharts) { '2' } else { '1' }
         if ($version -ne $expected) { throw "Incompatible guest storage version for $guestRef. Expected v$expected." }
     }
     $images = @{}
@@ -292,14 +294,14 @@ if ($rollback) {
     }
 }
 if (!(Test-ReleaseSource $target)) { throw 'Unsupported chart source.' }
-if ($target.targetRevision -eq '0.5.0' -and $source.targetRevision -ne '0.5.0') {
+if ($target.targetRevision -in $privateCharts -and $source.targetRevision -notin $privateCharts) {
     if (!$GuestTag -or $Rehearse -or !(kubectl @workload get secret guest-profile-storage --ignore-not-found -o name)) {
         throw 'Create the storage key and select a compatible -GuestTag for the one-way chart upgrade.'
     }
 }
-if ('guest-service' -in $apps -and $target.targetRevision -ne '0.5.0') {
+if ('guest-service' -in $apps -and $target.targetRevision -notin $privateCharts) {
     $private = kubectl @workload exec deploy/guest-db -- psql -XqAt -U postgres -d guests -c "SELECT to_regclass('guest_storage') IS NOT NULL"
-    if ($private -ne 'f') { throw 'Encrypted profiles require chart 0.5.0. A legacy image rollback would break profile access.' }
+    if ($private -ne 'f') { throw 'Encrypted profiles require chart 0.5.0 or 0.6.0. A legacy image rollback would break profile access.' }
 }
 if ((Get-ReleaseKey $target) -ceq (Get-ReleaseKey $source)) { throw 'Target release is already selected.' }
 if ('guest-service' -notin $apps -and 'guest-service' -in (Get-ReleaseApps $target) -and !$GuestTag -and !$rollback) {

@@ -265,6 +265,7 @@ services:
         condition: service_healthy
     environment:
       BOOKING_SERVICE_KEY: ${BOOKING_SERVICE_KEY:?Set BOOKING_SERVICE_KEY}
+      GUEST_SERVICE_KEY: ${GUEST_SERVICE_KEY:?Set GUEST_SERVICE_KEY}
       ASPNETCORE_URLS: http://+:80
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Db: Host=payment-db;Database=payment;Username=postgres;Password=postgres
@@ -294,6 +295,7 @@ services:
         condition: service_started
     environment:
       BOOKING_SERVICE_KEY: ${BOOKING_SERVICE_KEY:?Set BOOKING_SERVICE_KEY}
+      GUEST_SERVICE_KEY: ${GUEST_SERVICE_KEY:?Set GUEST_SERVICE_KEY}
       ASPNETCORE_URLS: http://+:80
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Postgres: >-

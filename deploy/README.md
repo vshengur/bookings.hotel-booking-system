@@ -68,7 +68,7 @@ $app.status.history | Select-Object id, revision, @{Name='tags'; Expression={$_.
 
 The default tag includes a UTC timestamp. Chart 0.2.0 supports `imageTags.<service>`. With `-Services`, only selected images receive a new tag. A full release sets `imageTag` for all applications and clears overrides. Keep previous tags for rollback. Retry partial builds with a fresh tag.
 
-The script updates the live Application and requests a manual sync without prune. Encrypted guest profiles require the internal chart 0.5.0 and a guest image labelled `org.hotel-booking.guest-storage=2`. Use `-RollbackId` only for compatible history entries. Reapplying `deploy/argocd/application.yaml` bypasses the script's compatibility checks. Keep the file in sync with the intended release.
+The script updates the live Application and requests a manual sync without prune. Encrypted guest profiles require the internal chart 0.5.0 or 0.6.0 and a guest image labelled `org.hotel-booking.guest-storage=2`. Use `-RollbackId` only for compatible history entries. Reapplying `deploy/argocd/application.yaml` bypasses the script's compatibility checks. Keep the file in sync with the intended release.
 
 Run `./deploy/scripts/test-chart.ps1` before changing revisions. The CI workflow checks chart rendering and invalid tags, frontend lint, audit and build, service tests and eight Docker builds. It does not publish images or deploy to Minikube.
 
@@ -137,7 +137,7 @@ For an upgrade from 0.3.0, build the guest image with a new tag. The staging scr
 
 Stage the chart with `./deploy/scripts/stage-local-chart.ps1`. The script checks the archive, creates an immutable ConfigMap, a ClusterIP server and a credential-free Argo CD repository declaration. It accepts identical input on a repeat run. Changed files require a new version and a corresponding update to the allowed source in the release script. Use `-CheckOnly` to verify the package without cluster access. Keep the repository available for reconciliation and rollback.
 
-For the first upgrade from 0.3.0, after staging guest-service, build booking-frontend and notification-service with a shared new tag and run `./deploy/scripts/release-local.ps1 -ChartRevision 0.5.0 -GuestTag $tag -ProfileTag $profileTag`.
+For the first upgrade from 0.3.0, after staging guest-service, build booking-frontend and notification-service with a shared new tag and run `./deploy/scripts/release-local.ps1 -ChartRevision 0.6.0 -GuestTag $tag -ProfileTag $profileTag`.
 
 For an existing 0.4.0 installation, stop test traffic, verify recovery of the database backup and use fresh image tags. The migration verifies each row and the final count in one transaction. See [guest storage and recovery](../services/guest-service/README.md) for the separate offline downgrade procedure and its limitations.
 
@@ -145,8 +145,16 @@ For an existing 0.4.0 installation, stop test traffic, verify recovery of the da
 ./deploy/scripts/create-guest-secret.ps1
 ./deploy/scripts/build-images.ps1 -Services guest-service -Tag $tag
 ./deploy/scripts/stage-local-chart.ps1
-./deploy/scripts/release-local.ps1 -ChartRevision 0.5.0 -GuestTag $tag
+./deploy/scripts/release-local.ps1 -ChartRevision 0.6.0 -GuestTag $tag
 ./deploy/scripts/release-local.ps1 -Services booking-frontend
+```
+
+To upgrade 0.5.0, stage the new chart and sync it with existing images before deploying the clients. Chart 0.6.0 also supplies the guest lookup credential to bookings-service and payment-service. The encryption key stays with guest-service. No database migration is needed for this upgrade.
+
+```powershell
+./deploy/scripts/stage-local-chart.ps1
+./deploy/scripts/release-local.ps1 -ChartRevision 0.6.0
+./deploy/scripts/release-local.ps1 -Services bookings-service,payment-service,notification-service,booking-frontend
 ```
 
 Restore the port forward on 5174 after a frontend rollout. Use `-Services` for subsequent image updates.
