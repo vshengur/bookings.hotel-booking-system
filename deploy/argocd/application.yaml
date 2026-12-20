@@ -27,17 +27,17 @@ spec:
         - name: imageTags.bookings-service
           value: resume-1220-16
           forceString: true
-        - name: imageTags.guest-service
-          value: resume-1220-16
-          forceString: true
         - name: imageTags.auth-service
-          value: resume-1220-16
-          forceString: true
-        - name: imageTags.booking-frontend
           value: resume-1220-16
           forceString: true
         - name: imageTags.notification-service
           value: retention-1220-17
+          forceString: true
+        - name: imageTags.guest-service
+          value: consent-1220-18
+          forceString: true
+        - name: imageTags.booking-frontend
+          value: consent-1220-18
           forceString: true
   destination:
     server: https://kubernetes.default.svc

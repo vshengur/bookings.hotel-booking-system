@@ -13,6 +13,7 @@
 | GET /api/auth/health | Публичный в PoC, перед публикацией закрыть |
 | POST /api/guests, GET и PUT /api/guests/me | В Compose и начиная с чарта 0.4.0 только владелец. ID и email определяет auth-service. В теле запроса эти поля запрещены |
 | GET /api/guests/me/export | Только текущий пользователь, включая admin. Параметры запроса запрещены. Ответ JSON с no-store |
+| GET, PUT /api/guests/me/consents/room-order | Только своё решение по проверенному sub, включая admin. Параметры запроса запрещены. PUT требует версию цели и текущую ревизию. При конфликте 409 |
 | GET /internal/guests/me/bookings, GET /internal/guests/me/notifications | Только внутри сети, каждый сервис проверяет Bearer и берёт владельца из sub |
 | POST /internal/payments/export | Из Booking с X-Service-Key, до 500 ID собственных броней за раз. Через Gateway не публикуется |
 | GET /api/guests/{id} | В Compose и начиная с чарта 0.4.0 только admin. Гость обращается через /me |
