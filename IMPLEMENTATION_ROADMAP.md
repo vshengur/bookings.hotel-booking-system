@@ -1,5 +1,11 @@
 # Hotel Booking System - Implementation Roadmap
 
+## Приоритеты продукта
+
+- **P0** — управление объектами, вариантами размещения и ценами, понятная стоимость до бронирования, удобство на телефоне.
+- **P1** — редактирование объекта и фотографий, управление доступностью и календарь тарифов на даты. Выделить роль управляющего с доступом только к своим объектам. Заменить тестовые цены оставшихся демонстрационных номеров после согласования тарифов.
+- **P2** — Privacy Policy. Вернуться к тексту перед публичным запуском.
+
 ## Этапы PoC от 13 декабря 2026
 
 1. Google Sign in и собственный auth-service. [Маршруты и проверки](ACCESS.md). JWT, SignalR и изоляция броней проверены. Google OAuth callback успешно вернул пользователя в UI, список броней загружен.
@@ -153,7 +159,9 @@
 - ✅ Room Service (Go, Gin, GORM)
 - ✅ PostgreSQL, миграции, модели: Room, RoomAmenity, RoomImage, RoomAvailability
 - ✅ CRUD API: `GET/POST /api/rooms`, `GET/PUT/DELETE /api/rooms/:id`
-- ✅ Search API: `GET /api/rooms/search` (checkIn, checkOut, adults, children, minPrice, maxPrice, roomType, amenities, pagination, sortBy)
+- ✅ [Создание объектов и номеров](POC_RUNBOOK.md#объекты-и-тарифы) в /manage, черновики, публикация с проверкой тарифа и просмотр со стороны гостя
+- ✅ Search API: `GET /api/rooms/search` (checkIn, checkOut, adults, children, roomType, amenities, pagination, sortBy capacity)
+- [ ] Фильтрация и сортировка по цене через Pricing после переноса цен из Room
 - ✅ Availability API: `GET /api/rooms/:id/availability`, `POST /api/rooms/:id/reserve`, `POST /api/rooms/:id/release`
 - ✅ gRPC (proto/room.proto), Consul, health checks, Prometheus metrics
 - ✅ Seed data (migrations/005_seed_data.sql)
@@ -347,7 +355,7 @@
   - [ ] Dead letter queue для permanently failed payments
 
 - [ ] **4.6. Price List Management**
-  - [ ] Admin API для управления ценами
+  - [x] Admin API и UI для назначения и изменения базовой цены за ночь, расчёт суммы за выбранные даты
   - [ ] Publish PriceListUpdated event через MassTransit (TODO в NightlyTariffJob.cs:34)
   - [ ] Сезонные тарифы
   - [ ] Dynamic pricing на основе occupancy
@@ -714,7 +722,7 @@
   - [ ] Проверить удаление данных в архивах, журналах, очередях и после восстановления остальных сервисов
   - [ ] Data retention policy
   - [x] [Согласие на сортировку номеров](services/guest-service/README.md#согласие-на-сортировку) в PoC, отзыв, экспорт истории и удаление
-  - [ ] Privacy policy
+  - [ ] Privacy Policy — P2, низкий приоритет
 
 - [ ] **11.6. Audit Logging**
   - [ ] Логирование всех критических операций
@@ -1038,6 +1046,7 @@
 - [x] Релизы 51–54. Чарт 0.8.0 и Notification `retention-1220-17`. После запуска прежнего профиля Minikube проверены 21 компонент и PVC. На сроке 90 дней удалено 0 из 116 уведомлений. Настройка возвращена на 0. В изолированной сети проверена автоматическая очистка при старте и сохранение счётчиков доставки.
 - [x] Релизы 55–56. Guest и UI `consent-1220-18` на чарте 0.8.0. В двух вкладках тестового профиля проверены включение, сохранение и отзыв согласия. В изолированной сети проверены экспорт и удаление истории после сбоя и перезапуска Auth. В Minikube проверены оба отказа 401 для анонимных запросов, исходные два профиля без записей согласия и отсутствие незавершённых переходов резерва.
 - [x] Релиз 57. Guest `restore-1221-01` на чарте 0.8.0. [Сквозной тест](deploy/scripts/test-account-erasure.ps1) восстановил старую копию отдельно после удаления аккаунта. Первый запуск сверки удалил профиль и согласие, второй сохранил только запись о закрытии. В Minikube обновлён только образ Guest. Проверены настройки Argo CD, маршруты и аудит резерва.
+- [x] Релизы 58–59. Room, Pricing и UI `catalogue-1221-02`. На изолированных сервисах проверены создание объекта с двумя номерами, изменение цены, отказ в публикации без тарифа и цены в гостевом интерфейсе. Рабочий каталог Minikube сохранён. [Сценарий проверки](deploy/scripts/test-catalogue.ps1).
 - [ ] Повторить Check isolation для нового маршрута истории с двумя Google-сессиями. Отказ 403 уже проверен тестом контроллера.
 - [ ] Проверить защиту диска Docker, исторических копий и WAL, а также отдельное резервирование ключа Minikube. Проверка BitLocker требует административных прав.
 

@@ -92,6 +92,16 @@ jobs:
           docker build -t "hotel-booking/payment-service:$env:GITHUB_SHA" -f services/payment-service/src/PaymentService.API/Dockerfile .
           ./deploy/scripts/test-account-erasure.ps1 -Tag $env:GITHUB_SHA
 
+      - name: Check catalogue drafts, administrator access and nightly rates
+        if: matrix.name == 'bookings-service'
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker build -t "hotel-booking/pricing-service:$env:GITHUB_SHA" services/pricing-service
+          docker pull nginx:1.27-alpine
+          ./deploy/scripts/test-catalogue.ps1 -Tag $env:GITHUB_SHA
+
   bookings-service:
     runs-on: ubuntu-latest
     steps:

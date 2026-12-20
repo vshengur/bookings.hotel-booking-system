@@ -20,6 +20,9 @@
 | guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key для Booking, Payment и Notification. Gateway не публикует этот порт, /health и /metrics Guest Service |
 | GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |
 | GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
+| GET /api/rooms/catalogue | Только admin. Объекты, опубликованные варианты и черновики |
+| POST /api/rooms/catalogue | Только admin. Новый объект с первым вариантом или добавление варианта в существующий объект |
+| POST /api/rooms/{id}/publish | Только admin. Room проверяет активный тариф в Pricing |
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
 | GET /api/pricing/active, /api/pricing/room/{roomId} и POST /api/pricing/calculate | Публичные |
@@ -42,7 +45,7 @@
 | POST /payment/webhook | Без JWT, требуется X-Signature и проверка события в payment. Для неизвестного или ещё не готового intent возвращается 503 для повтора. Идентичный повтор принимается, конфликт результата возвращает 409 |
 | /_auth | Внутренний подзапрос Nginx |
 
-В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile.
+В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile. Раздел /manage доступен только admin. Room и Pricing проверяют роль через auth-service независимо от видимости кнопок.
 
 С релиза 26 за историю, настройки и хаб отвечает notification-service. Gateway и сервис проверяют JWT через auth-service. Маршрутов к Mailpit и базе уведомлений на Gateway нет. В старых версиях с чартом 0.2.0 доступны только прежние адреса истории и хаба через bookings-service.
 

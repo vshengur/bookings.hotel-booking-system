@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([switch]$CheckWebhookSignature, [switch]$CheckGuest)
+param([switch]$CheckWebhookSignature, [switch]$CheckGuest, [switch]$CheckCatalogue)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $base = 'http://localhost:5174'
@@ -19,6 +19,19 @@ if ($result.StatusCode -ne 400 -or ($result.Content | ConvertFrom-Json).error -n
     throw 'Expected rejection of a mismatched OAuth state.'
 }
 Write-Host 'PASS Google login URL, client ID, callback, state cookie and mismatched state rejection.'
+
+if ($CheckCatalogue) {
+    # Pace the additional checks within the local gateway's 10 requests/s budget.
+    Start-Sleep -Seconds 1
+    foreach ($route in 'GET /api/rooms/catalogue','POST /api/rooms/catalogue','POST /api/rooms/0/publish',
+        'POST /api/pricing/room-price','PUT /api/pricing/room-price/0') {
+        $method, $path = $route.Split(' ')
+        $response = Invoke-WebRequest @request -Uri "$base$path" -Method $method
+        if ($response.StatusCode -ne 403) { throw "$route expected 403, got $($response.StatusCode)" }
+        Write-Host "PASS anonymous $route returned 403."
+        Start-Sleep -Milliseconds 150
+    }
+}
 
 if ($CheckGuest) {
     $anonymous = Invoke-WebRequest @request -Uri "$base/api/auth/me" -Method Delete -Body '{}' -ContentType 'application/json'
