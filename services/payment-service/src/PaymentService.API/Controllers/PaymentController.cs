@@ -63,6 +63,21 @@ public class PaymentController : ControllerBase
             Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(Request.Headers["X-Service-Key"].ToString()));
     }
 
+    // Booking resolves the owner and supplies only IDs from that guest's history.
+    [HttpPost("/internal/payments/totals")]
+    public async Task<IActionResult> Totals([FromBody] Guid[] bookingIds, CancellationToken ct)
+    {
+        if (!FromBookingService()) return StatusCode(403);
+        if (bookingIds.Length is < 1 or > 500 || bookingIds.Contains(Guid.Empty)) return BadRequest();
+
+        var totals = await _db.PaymentIntents.AsNoTracking()
+            .Where(p => bookingIds.Contains(p.BookingId) && p.Status == "succeeded")
+            .GroupBy(p => p.Currency.ToUpper())
+            .Select(g => new { Currency = g.Key, Minor = g.Sum(p => p.Amount) })
+            .ToListAsync(ct);
+        return Ok(totals.Select(t => new { t.Currency, Amount = t.Minor / 100m }));
+    }
+
     private sealed record BookingAccess(string Status, DateTimeOffset? PaymentExpiresAt, Guid GuestId);
 
     private async Task<BookingAccess?> GetBookingAccess(Guid id, CancellationToken ct)

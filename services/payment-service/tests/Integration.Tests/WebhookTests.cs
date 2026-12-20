@@ -127,6 +127,32 @@ public class WebhookTests
         Assert.That(intent.Status, Is.EqualTo(expectedStatus?.ToLowerInvariant() ?? "created"));
     }
 
+    [Test]
+    public async Task TotalsRequireServiceKeyAndExcludeOtherBookingsRefundsAndPendingPayments()
+    {
+        using var factory = new PaymentApiWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var ids = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToArray();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        foreach (var (index, status) in new[] { (0, "succeeded"), (1, "refunded"), (2, "created"),
+            (3, "succeeded"), (4, "succeeded") })
+            db.PaymentIntents.Add(new PaymentIntent { Id = Guid.NewGuid(), BookingId = ids[index],
+                Amount = 1234, Currency = index == 3 ? "USD" : "EUR", Status = status });
+        await db.SaveChangesAsync();
+
+        const string route = "/internal/payments/totals";
+        Assert.That((await client.PostAsJsonAsync(route, ids)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        client.DefaultRequestHeaders.Add("X-Service-Key", "integration-only");
+        Assert.That((await client.PostAsJsonAsync(route, new Guid[501])).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        using var response = await client.PostAsJsonAsync(route, new[] { ids[0], ids[1], ids[2], ids[3], ids[0] });
+        response.EnsureSuccessStatusCode();
+        var totals = await response.Content.ReadFromJsonAsync<Total[]>();
+        Assert.That(totals, Is.EquivalentTo(new[] { new Total("EUR", 12.34m), new Total("USD", 12.34m) }));
+    }
+
+    private record Total(string Currency, decimal Amount);
+
     private static async Task<Guid> CreateIntent(HttpClient client)
     {
         var id = Guid.NewGuid();
