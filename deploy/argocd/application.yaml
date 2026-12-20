@@ -21,9 +21,6 @@ spec:
         - name: imageTags.room-service
           value: hold-1220-09
           forceString: true
-        - name: imageTags.booking-frontend
-          value: export-1220-12
-          forceString: true
         - name: imageTags.bookings-service
           value: export-1220-12
           forceString: true
@@ -35,6 +32,9 @@ spec:
           forceString: true
         - name: imageTags.payment-service
           value: export-1220-12
+          forceString: true
+        - name: imageTags.booking-frontend
+          value: coast-1220-14
           forceString: true
   destination:
     server: https://kubernetes.default.svc
