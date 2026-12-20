@@ -88,6 +88,50 @@ func TestHotelAndRoomImagesAreSeparate(t *testing.T) {
 	}
 }
 
+func TestCatalogueDraft(t *testing.T) {
+	repo, _ := testRepository(t)
+	hotel := &models.Hotel{Name: "Example", PropertyType: "hotel", City: "Bath", Country: "UK", Address: "Spring 1", Images: []models.HotelImage{{URL: "https://example.org/cover.jpg"}}}
+	room := &models.Room{RoomNumber: "101", RoomType: "double", AccommodationType: "room", Capacity: 2, Size: 25}
+	if err := repo.CreateDraft(hotel, room); err != nil {
+		t.Fatal(err)
+	}
+	if room.IsActive || room.HotelID != hotel.ID {
+		t.Fatal("invalid draft")
+	}
+	duplicate := *hotel
+	if err := repo.CreateDraft(&duplicate, &models.Room{}); err == nil {
+		t.Fatal("duplicate property")
+	}
+	start, end := period()
+	if _, err := repo.ReserveRoom(room.ID, start, end, "before", time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("draft reserved")
+	}
+	for _, active := range []bool{false, true} {
+		if active {
+			if err := repo.Publish(room.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hotels, err := repo.GetHotels()
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, h := range hotels {
+			if h.ID == hotel.ID {
+				found = len(h.Images) == 1
+			}
+		}
+		rooms, _, err := repo.Search(&models.SearchRoomsRequest{HotelID: hotel.ID})
+		if err != nil || found != active || (len(rooms) == 1) != active {
+			t.Fatal("wrong public visibility", active, err)
+		}
+	}
+	if _, err := repo.ReserveRoom(room.ID, start, end, "after", time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func period() (time.Time, time.Time) {
 	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	return start, start.AddDate(0, 0, 3)

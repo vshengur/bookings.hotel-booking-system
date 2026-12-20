@@ -13,6 +13,9 @@ import (
 
 // RoomRepository interface defines room repository methods
 type RoomRepository interface {
+	Catalogue() (*models.Catalogue, error)
+	CreateDraft(*models.Hotel, *models.Room) error
+	Publish(int64) error
 	Create(room *models.Room) error
 	GetByID(id int64) (*models.Room, error)
 	GetByAccommodationNumber(hotelID int64, roomNumber string) (*models.Room, error)
@@ -47,6 +50,9 @@ func (r *roomRepository) Create(room *models.Room) error {
 
 func accommodationWriteError(err error) error {
 	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "idx_rooms_hotel_number" {
+		return fmt.Errorf("%w: duplicate room number", models.ErrReservationConflict)
+	}
 	if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.Message == "Entire accommodation cannot be combined with rooms or villas in the same property" {
 		return fmt.Errorf("%w: %s", models.ErrReservationConflict, pgErr.Message)
 	}
@@ -65,7 +71,8 @@ func (r *roomRepository) GetByID(id int64) (*models.Room, error) {
 
 func (r *roomRepository) GetHotels() ([]models.Hotel, error) {
 	var hotels []models.Hotel
-	err := r.db.Preload("Images", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order ASC, id ASC") }).Order("name ASC").Find(&hotels).Error
+	err := r.db.Preload("Images", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order ASC, id ASC") }).
+		Where("EXISTS (SELECT FROM rooms WHERE rooms.hotel_id=hotels.id AND rooms.is_active)").Order("name ASC").Find(&hotels).Error
 	return hotels, err
 }
 
@@ -271,6 +278,9 @@ func (r *roomRepository) ReserveRoom(roomID int64, checkIn, checkOut time.Time, 
 		}
 		if err != gorm.ErrRecordNotFound {
 			return err
+		}
+		if !room.IsActive {
+			return fmt.Errorf("%w: accommodation is not published", models.ErrReservationConflict)
 		}
 		var count int64
 		if err := tx.Model(&models.RoomAvailability{}).Where("room_id = ?", roomID).

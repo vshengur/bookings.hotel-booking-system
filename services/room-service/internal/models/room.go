@@ -46,7 +46,7 @@ type Room struct {
 	BedType           string     `json:"bed_type" gorm:"size:100"`
 	Size              float64    `json:"size" gorm:"type:decimal(10,2)"`
 	Description       string     `json:"description" gorm:"type:text"`
-	IsActive          bool       `json:"is_active" gorm:"default:true"`
+	IsActive          bool       `json:"is_active"`
 	CreatedAt         time.Time  `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt         time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 	DeletedAt         *time.Time `json:"deleted_at,omitempty" gorm:"index"`

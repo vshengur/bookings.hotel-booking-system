@@ -4,17 +4,41 @@ import "time"
 
 // CreateRoomRequest represents the request to create a new room
 type CreateRoomRequest struct {
-	HotelID           int64              `json:"hotel_id" binding:"required,min=1"`
+	HotelID int64 `json:"hotel_id" binding:"required,min=1"`
+	RoomFields
+}
+
+type RoomFields struct {
 	RoomNumber        string             `json:"room_number" binding:"required,min=1,max=50"`
 	AccommodationType string             `json:"accommodation_type" binding:"required,oneof=room villa entire_accommodation"`
 	RoomType          string             `json:"room_type" binding:"required,max=100"`
-	Floor             int                `json:"floor" binding:"required"`
+	Floor             int                `json:"floor" binding:"min=-10,max=250"`
 	Capacity          int                `json:"capacity" binding:"required,min=1,max=20"`
 	BedType           string             `json:"bed_type" binding:"max=100"`
 	Size              float64            `json:"size" binding:"min=0"`
 	Description       string             `json:"description"`
 	Amenities         []AmenityRequest   `json:"amenities"`
 	Images            []RoomImageRequest `json:"images"`
+}
+
+type Catalogue struct {
+	Hotels []Hotel `json:"hotels"`
+	Rooms  []Room  `json:"rooms"`
+}
+
+type PropertyInput struct {
+	Name         string `json:"name" binding:"required,max=200"`
+	PropertyType string `json:"property_type" binding:"required,oneof=hotel hostel aparthotel resort guesthouse villa holiday_home cabin"`
+	City         string `json:"city" binding:"required,max=100"`
+	Country      string `json:"country" binding:"required,max=100"`
+	Address      string `json:"address" binding:"required,max=300"`
+	Photo        string `json:"photo" binding:"max=1000"`
+}
+
+type DraftRequest struct {
+	HotelID  int64          `json:"hotel_id" binding:"min=0"`
+	Property *PropertyInput `json:"property"`
+	Room     *RoomFields    `json:"room" binding:"required"`
 }
 
 // UpdateRoomRequest represents the request to update a room

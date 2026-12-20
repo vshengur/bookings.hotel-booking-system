@@ -129,6 +129,12 @@ public class PricingService : IPricingService
         CreateRoomPriceRequest request,
         CancellationToken cancellationToken = default)
     {
+        ValidateRate(request.BasePrice, request.ValidFrom, request.ValidTo);
+        if (request.RoomId <= 0 || string.IsNullOrWhiteSpace(request.RoomType) || request.RoomType.Length > 50 ||
+            request.Currency is not { Length: 3 } || !request.Currency.All(char.IsAsciiLetterUpper))
+            throw new ArgumentException("A room, room type and uppercase currency code are required.");
+        if (await _unitOfWork.RoomPrices.GetByRoomIdAsync(request.RoomId, cancellationToken) != null)
+            throw new PricingConflictException("This room already has an active rate.");
         var roomPrice = new RoomPrice
         {
             RoomId = request.RoomId,
@@ -155,6 +161,7 @@ public class PricingService : IPricingService
         UpdateRoomPriceRequest request,
         CancellationToken cancellationToken = default)
     {
+        ValidateRate(request.BasePrice, request.ValidFrom, request.ValidTo);
         var roomPrice = await _unitOfWork.RoomPrices.GetByIdAsync(id, cancellationToken);
         if (roomPrice == null)
         {
@@ -173,6 +180,15 @@ public class PricingService : IPricingService
         _logger.LogInformation("Updated room price Id: {Id}", id);
 
         return MapToDto(roomPrice);
+    }
+
+    private static void ValidateRate(decimal amount, DateTime from, DateTime? to)
+    {
+        if (amount is <= 0 or > 99999999.99m || decimal.Round(amount, 2) != amount)
+            throw new ArgumentException("Nightly rate must be positive with at most two decimal places.");
+        if (from == default || from.Kind != DateTimeKind.Utc ||
+            (to.HasValue && (to.Value.Kind != DateTimeKind.Utc || to.Value <= from)))
+            throw new ArgumentException("Provide a valid UTC rate period.");
     }
 
     public async Task<bool> DeleteRoomPriceAsync(long id, CancellationToken cancellationToken = default)

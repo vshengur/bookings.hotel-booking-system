@@ -1,0 +1,65 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/vshengur/bookings.room-service/internal/models"
+	"github.com/vshengur/bookings.room-service/internal/services"
+	"gorm.io/gorm"
+)
+
+func catalogueError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, models.ErrInvalidReservation):
+		c.Status(400)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.Status(404)
+	case errors.Is(err, models.ErrReservationConflict):
+		c.Status(409)
+	case errors.Is(err, services.ErrPricingUnavailable):
+		c.Status(503)
+	default:
+		c.Status(500)
+	}
+}
+
+func (h *RoomHandler) Catalogue(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	data, err := h.service.Catalogue()
+	if err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.JSON(200, data)
+}
+
+func (h *RoomHandler) CreateDraft(c *gin.Context) {
+	var req models.DraftRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	if c.ShouldBindJSON(&req) != nil {
+		c.Status(400)
+		return
+	}
+	room, err := h.service.CreateDraft(&req)
+	if err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.JSON(201, room)
+}
+
+func (h *RoomHandler) Publish(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		c.Status(400)
+		return
+	}
+	if err = h.service.Publish(id); err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.Status(204)
+}

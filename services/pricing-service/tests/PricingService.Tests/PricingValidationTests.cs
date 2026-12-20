@@ -10,6 +10,32 @@ namespace PricingService.Tests;
 
 public class PricingValidationTests
 {
+    [TestCase("0")]
+    [TestCase("-1")]
+    [TestCase("0.001")]
+    [TestCase("100000000")]
+    public void InvalidNightlyRatesAreRejectedOnBothWrites(string value)
+    {
+        var uow = new Mock<IUnitOfWork>();
+        var service = new Application.Services.PricingService(uow.Object, [], NullLogger<Application.Services.PricingService>.Instance);
+        var amount = decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.ThrowsAsync<ArgumentException>(() => service.CreateRoomPriceAsync(new()
+            { RoomId = 42, RoomType = "Twin", BasePrice = amount, ValidFrom = DateTime.UtcNow }));
+        Assert.ThrowsAsync<ArgumentException>(() => service.UpdateRoomPriceAsync(1, new()
+            { BasePrice = amount, ValidFrom = DateTime.UtcNow }));
+        Assert.That(uow.Invocations, Is.Empty);
+    }
+
+    [Test]
+    public void DuplicateActiveRateIsRejected()
+    {
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(x => x.RoomPrices.GetByRoomIdAsync(42, It.IsAny<CancellationToken>())).ReturnsAsync(new RoomPrice());
+        var service = new Application.Services.PricingService(uow.Object, [], NullLogger<Application.Services.PricingService>.Instance);
+        Assert.ThrowsAsync<PricingConflictException>(() => service.CreateRoomPriceAsync(new()
+            { RoomId = 42, RoomType = "Twin", BasePrice = 123.45m, ValidFrom = DateTime.UtcNow }));
+    }
+
     [Test]
     public void InvalidDatesAreRejectedBeforeDatabaseAccess()
     {

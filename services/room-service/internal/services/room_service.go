@@ -12,6 +12,9 @@ import (
 
 // RoomService interface defines room service methods
 type RoomService interface {
+	Catalogue() (*models.Catalogue, error)
+	CreateDraft(*models.DraftRequest) (*models.Room, error)
+	Publish(int64) error
 	CreateRoom(req *models.CreateRoomRequest) (*models.Room, error)
 	GetRoomByID(id int64) (*models.Room, error)
 	GetHotels() ([]models.Hotel, error)
@@ -48,7 +51,16 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 		return nil, fmt.Errorf("accommodation with number %s already exists in this hotel", req.RoomNumber)
 	}
 
-	// Create room
+	room := newRoom(req)
+	room.IsActive = true
+	if err := s.repo.Create(room); err != nil {
+		logger.Log.Error("Failed to create room", zap.Error(err))
+		return nil, err
+	}
+	return room, nil
+}
+
+func newRoom(req *models.CreateRoomRequest) *models.Room {
 	room := &models.Room{
 		HotelID:           req.HotelID,
 		RoomNumber:        req.RoomNumber,
@@ -59,7 +71,6 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 		BedType:           req.BedType,
 		Size:              req.Size,
 		Description:       req.Description,
-		IsActive:          true,
 	}
 
 	// Add amenities
@@ -85,13 +96,7 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 		room.Images = append(room.Images, image)
 	}
 
-	if err := s.repo.Create(room); err != nil {
-		logger.Log.Error("Failed to create room", zap.Error(err))
-		return nil, err
-	}
-
-	logger.Log.Info("Room created successfully", zap.Int64("room_id", room.ID))
-	return room, nil
+	return room
 }
 
 func (s *roomService) GetHotels() ([]models.Hotel, error) { return s.repo.GetHotels() }
@@ -99,7 +104,11 @@ func (s *roomService) GetHotels() ([]models.Hotel, error) { return s.repo.GetHot
 // GetRoomByID retrieves a room by ID
 func (s *roomService) GetRoomByID(id int64) (*models.Room, error) {
 	logger.Log.Info("Getting room by ID", zap.Int64("room_id", id))
-	return s.repo.GetByID(id)
+	room, err := s.repo.GetByID(id)
+	if err == nil && !room.IsActive {
+		return nil, models.ErrInvalidReservation
+	}
+	return room, err
 }
 
 // GetAllRooms retrieves all rooms with pagination
@@ -167,6 +176,11 @@ func (s *roomService) UpdateRoom(id int64, req *models.UpdateRoomRequest) (*mode
 		room.Description = *req.Description
 	}
 	if req.IsActive != nil {
+		if !room.IsActive && *req.IsActive {
+			if err := checkPublishedRate(id); err != nil {
+				return nil, err
+			}
+		}
 		room.IsActive = *req.IsActive
 	}
 
@@ -275,7 +289,7 @@ func (s *roomService) CheckAvailability(req *models.CheckAvailabilityRequest) (*
 	}
 
 	// Check if room exists
-	_, err := s.repo.GetByID(req.RoomID)
+	_, err := s.GetRoomByID(req.RoomID)
 	if err != nil {
 		return nil, err
 	}

@@ -49,6 +49,12 @@ public class ExceptionHandlingMiddleware
                 "Resource not found",
                 ex.Message);
         }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+            { SqlState: "23505", ConstraintName: "ux_room_prices_active" })
+        {
+            await WriteProblemDetailsAsync(context, StatusCodes.Status409Conflict, "Pricing conflict",
+                "This room already has an active rate.");
+        }
         catch (DbUpdateException ex)
         {
             _logger.LogWarning(ex, "Pricing persistence error for {Method} {Path}",
