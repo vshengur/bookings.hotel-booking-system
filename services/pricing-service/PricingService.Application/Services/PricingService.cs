@@ -31,25 +31,27 @@ public class PricingService : IPricingService
         _logger.LogInformation("Calculating price for RoomId: {RoomId}, CheckIn: {CheckIn}, CheckOut: {CheckOut}",
             request.RoomId, request.CheckIn, request.CheckOut);
 
-        // Get base price
-        var roomPrice = await _unitOfWork.RoomPrices.GetByRoomIdAsync(request.RoomId, cancellationToken);
-        if (roomPrice == null)
-        {
-            _logger.LogWarning("Room price not found for RoomId: {RoomId}", request.RoomId);
-            throw new InvalidOperationException($"Room price not found for RoomId: {request.RoomId}");
-        }
-
-        if (!roomPrice.IsActive)
-        {
-            _logger.LogWarning("Room price is not active for RoomId: {RoomId}", request.RoomId);
-            throw new InvalidOperationException($"Room price is not active for RoomId: {request.RoomId}");
-        }
-
+        if (request.RoomId <= 0) throw new ArgumentException("Room ID must be positive");
         var nights = (request.CheckOut.Date - request.CheckIn.Date).Days;
         if (nights <= 0)
         {
             throw new ArgumentException("Check-out date must be after check-in date");
         }
+
+        // Get base price
+        var roomPrice = await _unitOfWork.RoomPrices.GetByRoomIdAsync(request.RoomId, cancellationToken);
+        if (roomPrice == null)
+        {
+            _logger.LogWarning("Room price not found for RoomId: {RoomId}", request.RoomId);
+            throw new KeyNotFoundException($"Room price not found for RoomId: {request.RoomId}");
+        }
+
+        if (!roomPrice.IsActive)
+        {
+            _logger.LogWarning("Room price is not active for RoomId: {RoomId}", request.RoomId);
+            throw new PricingConflictException($"Room price is not active for RoomId: {request.RoomId}");
+        }
+
 
         // Create pricing context
         var context = new PricingContext

@@ -72,7 +72,8 @@ public class PricingDbContext : DbContext
 
     private void SeedData(ModelBuilder modelBuilder)
     {
-        var now = DateTime.UtcNow;
+        // Seed values must match the initial migration and remain deterministic.
+        var now = new DateTime(2026, 1, 18, 18, 45, 41, 431, DateTimeKind.Utc).AddTicks(1245);
 
         // Seed room prices for different room types
         modelBuilder.Entity<RoomPrice>().HasData(
@@ -83,7 +84,7 @@ public class PricingDbContext : DbContext
                 RoomType = "Standard",
                 BasePrice = 100.00m,
                 Currency = "EUR",
-                ValidFrom = new DateTime(2026, 1, 1),
+                ValidFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
                 ValidTo = null,
                 IsActive = true,
                 CreatedAt = now,
@@ -96,7 +97,7 @@ public class PricingDbContext : DbContext
                 RoomType = "Deluxe",
                 BasePrice = 150.00m,
                 Currency = "EUR",
-                ValidFrom = new DateTime(2026, 1, 1),
+                ValidFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
                 ValidTo = null,
                 IsActive = true,
                 CreatedAt = now,
@@ -109,7 +110,7 @@ public class PricingDbContext : DbContext
                 RoomType = "Suite",
                 BasePrice = 250.00m,
                 Currency = "EUR",
-                ValidFrom = new DateTime(2026, 1, 1),
+                ValidFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
                 ValidTo = null,
                 IsActive = true,
                 CreatedAt = now,
@@ -122,7 +123,7 @@ public class PricingDbContext : DbContext
                 RoomType = "Presidential",
                 BasePrice = 500.00m,
                 Currency = "EUR",
-                ValidFrom = new DateTime(2026, 1, 1),
+                ValidFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
                 ValidTo = null,
                 IsActive = true,
                 CreatedAt = now,
@@ -139,8 +140,8 @@ public class PricingDbContext : DbContext
                 RuleType = PricingRuleTypes.Seasonal,
                 Multiplier = 1.5m,
                 DiscountPercent = null,
-                ValidFrom = new DateTime(2026, 6, 1),
-                ValidTo = new DateTime(2026, 8, 31),
+                ValidFrom = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc),
+                ValidTo = new DateTime(2026, 8, 31, 0, 0, 0, DateTimeKind.Utc),
                 MinNights = null,
                 Priority = 3,
                 IsActive = true,
@@ -187,8 +188,8 @@ public class PricingDbContext : DbContext
                 RuleType = PricingRuleTypes.Promotional,
                 Multiplier = 0.80m,
                 DiscountPercent = 20.0m,
-                ValidFrom = new DateTime(2026, 1, 1),
-                ValidTo = new DateTime(2026, 12, 31),
+                ValidFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                ValidTo = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc),
                 MinNights = null,
                 Priority = 5,
                 IsActive = true,

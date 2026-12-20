@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using PricingService.Application.Services;
 
 namespace PricingService.Middleware;
 
@@ -33,7 +34,11 @@ public class ExceptionHandlingMiddleware
                 "Invalid request",
                 ex.Message);
         }
-        catch (InvalidOperationException ex)
+        catch (PricingConflictException ex)
+        {
+            await WriteProblemDetailsAsync(context, StatusCodes.Status409Conflict, "Pricing conflict", ex.Message);
+        }
+        catch (KeyNotFoundException ex)
         {
             _logger.LogWarning(ex, "Pricing resource not found for {Method} {Path}",
                 context.Request.Method, context.Request.Path);
@@ -51,9 +56,9 @@ public class ExceptionHandlingMiddleware
 
             await WriteProblemDetailsAsync(
                 context,
-                StatusCodes.Status400BadRequest,
+                StatusCodes.Status500InternalServerError,
                 "Persistence error",
-                ex.InnerException?.Message ?? ex.Message);
+                "Unable to save pricing data.");
         }
         catch (Exception ex)
         {

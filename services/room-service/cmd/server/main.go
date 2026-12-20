@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"net/http"
 	"os"
@@ -152,22 +153,24 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 	// API routes
 	api := router.Group("/api")
 	{
+		api.GET("/hotels", roomHandler.GetHotels)
 		rooms := api.Group("/rooms")
 		{
 			// CRUD operations
-			rooms.POST("", roomHandler.CreateRoom)           // Admin only
+			rooms.POST("", requireAdmin, roomHandler.CreateRoom) // Admin only
 			rooms.GET("", roomHandler.GetAllRooms)
 			rooms.GET("/:id", roomHandler.GetRoom)
-			rooms.PUT("/:id", roomHandler.UpdateRoom)        // Admin only
-			rooms.DELETE("/:id", roomHandler.DeleteRoom)     // Admin only
+			rooms.PUT("/:id", requireAdmin, roomHandler.UpdateRoom)    // Admin only
+			rooms.DELETE("/:id", requireAdmin, roomHandler.DeleteRoom) // Admin only
 
 			// Search
 			rooms.GET("/search", roomHandler.SearchRooms)
 
 			// Availability operations
 			rooms.GET("/:id/availability", roomHandler.CheckAvailability)
-			rooms.POST("/:id/reserve", roomHandler.ReserveRoom)
-			rooms.POST("/:id/release", roomHandler.ReleaseRoom)
+			rooms.POST("/:id/reserve", requireBookingService, roomHandler.ReserveRoom)
+			rooms.POST("/:id/confirm", requireBookingService, roomHandler.ConfirmRoom)
+			rooms.POST("/:id/release", requireBookingService, roomHandler.ReleaseRoom)
 		}
 	}
 
@@ -189,3 +192,27 @@ func startCleanupWorker(repo repository.RoomRepository) {
 	}
 }
 
+func requireBookingService(c *gin.Context) {
+	key := os.Getenv("BOOKING_SERVICE_KEY")
+	if key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(c.GetHeader("X-Service-Key"))) != 1 {
+		c.AbortWithStatus(403)
+	}
+}
+
+func requireAdmin(c *gin.Context) {
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, "http://auth-service:8080/validate-admin", nil)
+	if err != nil {
+		c.AbortWithStatus(503)
+		return
+	}
+	req.Header.Set("Authorization", c.GetHeader("Authorization"))
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		c.AbortWithStatus(503)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 204 {
+		c.AbortWithStatus(403)
+	}
+}

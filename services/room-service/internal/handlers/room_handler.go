@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"errors"
+
+	"gorm.io/gorm"
 	"net/http"
 	"strconv"
 
@@ -39,6 +42,10 @@ func (h *RoomHandler) CreateRoom(c *gin.Context) {
 	room, err := h.service.CreateRoom(&req)
 	if err != nil {
 		logger.Log.Error("Failed to create room", zap.Error(err))
+		if errors.Is(err, models.ErrReservationConflict) {
+			writeReservationError(c, err)
+			return
+		}
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:   "Internal Server Error",
 			Message: err.Error(),
@@ -105,6 +112,16 @@ func (h *RoomHandler) GetAllRooms(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+// GetHotels returns properties that can be selected before searching accommodation.
+func (h *RoomHandler) GetHotels(c *gin.Context) {
+	hotels, err := h.service.GetHotels()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{Error: "Internal Server Error", Message: err.Error(), Code: http.StatusInternalServerError})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"hotels": hotels})
+}
+
 // UpdateRoom handles PUT /api/rooms/:id
 func (h *RoomHandler) UpdateRoom(c *gin.Context) {
 	idStr := c.Param("id")
@@ -132,6 +149,10 @@ func (h *RoomHandler) UpdateRoom(c *gin.Context) {
 	room, err := h.service.UpdateRoom(id, &req)
 	if err != nil {
 		logger.Log.Error("Failed to update room", zap.Error(err))
+		if errors.Is(err, models.ErrReservationConflict) {
+			writeReservationError(c, err)
+			return
+		}
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:   "Internal Server Error",
 			Message: err.Error(),
@@ -209,6 +230,19 @@ func (h *RoomHandler) SearchRooms(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+func writeReservationError(c *gin.Context, err error) {
+	status, message := http.StatusInternalServerError, "Internal server error"
+	switch {
+	case errors.Is(err, models.ErrInvalidReservation):
+		status, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, models.ErrReservationConflict):
+		status, message = http.StatusConflict, err.Error()
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		status, message = http.StatusNotFound, "Room not found"
+	}
+	c.JSON(status, models.ErrorResponse{Error: http.StatusText(status), Message: message, Code: status})
+}
+
 // CheckAvailability handles GET /api/rooms/:id/availability
 func (h *RoomHandler) CheckAvailability(c *gin.Context) {
 	idStr := c.Param("id")
@@ -238,11 +272,7 @@ func (h *RoomHandler) CheckAvailability(c *gin.Context) {
 	response, err := h.service.CheckAvailability(&req)
 	if err != nil {
 		logger.Log.Error("Failed to check availability", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error:   "Internal Server Error",
-			Message: err.Error(),
-			Code:    http.StatusInternalServerError,
-		})
+		writeReservationError(c, err)
 		return
 	}
 
@@ -278,15 +308,31 @@ func (h *RoomHandler) ReserveRoom(c *gin.Context) {
 	response, err := h.service.ReserveRoom(&req)
 	if err != nil {
 		logger.Log.Error("Failed to reserve room", zap.Error(err))
-		c.JSON(http.StatusConflict, models.ErrorResponse{
-			Error:   "Conflict",
-			Message: err.Error(),
-			Code:    http.StatusConflict,
-		})
+		writeReservationError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusCreated, response)
+}
+
+// ReleaseRoom handles POST /api/rooms/:id/release
+func (h *RoomHandler) ConfirmRoom(c *gin.Context) {
+	roomID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || roomID <= 0 {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Bad Request", Message: "Invalid room ID", Code: http.StatusBadRequest})
+		return
+	}
+	var req models.ReleaseRoomRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{Error: "Bad Request", Message: err.Error(), Code: http.StatusBadRequest})
+		return
+	}
+	req.RoomID = roomID
+	if err := h.service.ConfirmRoom(&req); err != nil {
+		writeReservationError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, models.SuccessResponse{Message: "Room reservation confirmed successfully"})
 }
 
 // ReleaseRoom handles POST /api/rooms/:id/release

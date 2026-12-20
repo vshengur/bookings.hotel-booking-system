@@ -14,6 +14,7 @@ import (
 type RoomService interface {
 	CreateRoom(req *models.CreateRoomRequest) (*models.Room, error)
 	GetRoomByID(id int64) (*models.Room, error)
+	GetHotels() ([]models.Hotel, error)
 	GetAllRooms(page, pageSize int) (*models.SearchRoomsResponse, error)
 	UpdateRoom(id int64, req *models.UpdateRoomRequest) (*models.Room, error)
 	DeleteRoom(id int64) error
@@ -23,6 +24,7 @@ type RoomService interface {
 	CheckAvailability(req *models.CheckAvailabilityRequest) (*models.AvailabilityResponse, error)
 	ReserveRoom(req *models.ReserveRoomRequest) (*models.ReserveRoomResponse, error)
 	ReleaseRoom(req *models.ReleaseRoomRequest) error
+	ConfirmRoom(req *models.ReleaseRoomRequest) error
 }
 
 type roomService struct {
@@ -41,21 +43,23 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 	logger.Log.Info("Creating new room", zap.String("room_number", req.RoomNumber))
 
 	// Check if room number already exists
-	existing, err := s.repo.GetByRoomNumber(req.RoomNumber)
+	existing, err := s.repo.GetByAccommodationNumber(req.HotelID, req.RoomNumber)
 	if err == nil && existing != nil {
-		return nil, fmt.Errorf("room with number %s already exists", req.RoomNumber)
+		return nil, fmt.Errorf("accommodation with number %s already exists in this hotel", req.RoomNumber)
 	}
 
 	// Create room
 	room := &models.Room{
-		RoomNumber:  req.RoomNumber,
-		RoomType:    req.RoomType,
-		Floor:       req.Floor,
-		Capacity:    req.Capacity,
-		BedType:     req.BedType,
-		Size:        req.Size,
-		Description: req.Description,
-		IsActive:    true,
+		HotelID:           req.HotelID,
+		RoomNumber:        req.RoomNumber,
+		AccommodationType: req.AccommodationType,
+		RoomType:          req.RoomType,
+		Floor:             req.Floor,
+		Capacity:          req.Capacity,
+		BedType:           req.BedType,
+		Size:              req.Size,
+		Description:       req.Description,
+		IsActive:          true,
 	}
 
 	// Add amenities
@@ -89,6 +93,8 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 	logger.Log.Info("Room created successfully", zap.Int64("room_id", room.ID))
 	return room, nil
 }
+
+func (s *roomService) GetHotels() ([]models.Hotel, error) { return s.repo.GetHotels() }
 
 // GetRoomByID retrieves a room by ID
 func (s *roomService) GetRoomByID(id int64) (*models.Room, error) {
@@ -135,6 +141,12 @@ func (s *roomService) UpdateRoom(id int64, req *models.UpdateRoomRequest) (*mode
 	// Update fields if provided
 	if req.RoomNumber != nil {
 		room.RoomNumber = *req.RoomNumber
+	}
+	if req.HotelID != nil {
+		room.HotelID = *req.HotelID
+	}
+	if req.AccommodationType != nil {
+		room.AccommodationType = *req.AccommodationType
 	}
 	if req.RoomType != nil {
 		room.RoomType = *req.RoomType
@@ -218,7 +230,7 @@ func (s *roomService) SearchRooms(req *models.SearchRoomsRequest) (*models.Searc
 	// Validate dates if provided
 	if req.CheckIn != nil && req.CheckOut != nil {
 		if req.CheckOut.Before(*req.CheckIn) || req.CheckOut.Equal(*req.CheckIn) {
-			return nil, fmt.Errorf("checkout date must be after checkin date")
+			return nil, fmt.Errorf("%w: checkout date must be after checkin date", models.ErrInvalidReservation)
 		}
 	}
 
@@ -259,7 +271,7 @@ func (s *roomService) CheckAvailability(req *models.CheckAvailabilityRequest) (*
 
 	// Validate dates
 	if req.CheckOut.Before(req.CheckIn) || req.CheckOut.Equal(req.CheckIn) {
-		return nil, fmt.Errorf("checkout date must be after checkin date")
+		return nil, fmt.Errorf("%w: checkout date must be after checkin date", models.ErrInvalidReservation)
 	}
 
 	// Check if room exists
@@ -292,7 +304,7 @@ func (s *roomService) ReserveRoom(req *models.ReserveRoomRequest) (*models.Reser
 
 	// Validate dates
 	if req.CheckOut.Before(req.CheckIn) || req.CheckOut.Equal(req.CheckIn) {
-		return nil, fmt.Errorf("checkout date must be after checkin date")
+		return nil, fmt.Errorf("%w: checkout date must be after checkin date", models.ErrInvalidReservation)
 	}
 
 	// Reserve for 15 minutes
@@ -310,7 +322,7 @@ func (s *roomService) ReserveRoom(req *models.ReserveRoomRequest) (*models.Reser
 		BookingReference: req.BookingReference,
 		CheckIn:          availability.CheckInDate,
 		CheckOut:         availability.CheckOutDate,
-		ReservedUntil:    reservedUntil,
+		ReservedUntil:    availability.ReservedUntil,
 		Status:           availability.Status,
 	}
 
@@ -319,6 +331,11 @@ func (s *roomService) ReserveRoom(req *models.ReserveRoomRequest) (*models.Reser
 		zap.Time("reserved_until", reservedUntil))
 
 	return response, nil
+}
+
+// ReleaseRoom releases a room reservation
+func (s *roomService) ConfirmRoom(req *models.ReleaseRoomRequest) error {
+	return s.repo.ConfirmRoom(req.RoomID, req.BookingReference)
 }
 
 // ReleaseRoom releases a room reservation
@@ -341,19 +358,22 @@ func (s *roomService) mapRoomsToResponse(rooms []models.Room) []models.RoomRespo
 	responses := make([]models.RoomResponse, len(rooms))
 	for i, room := range rooms {
 		responses[i] = models.RoomResponse{
-			ID:          room.ID,
-			RoomNumber:  room.RoomNumber,
-			RoomType:    room.RoomType,
-			Floor:       room.Floor,
-			Capacity:    room.Capacity,
-			BedType:     room.BedType,
-			Size:        room.Size,
-			Description: room.Description,
-			IsActive:    room.IsActive,
-			Amenities:   room.Amenities,
-			Images:      room.Images,
-			CreatedAt:   room.CreatedAt,
-			UpdatedAt:   room.UpdatedAt,
+			ID:                room.ID,
+			HotelID:           room.HotelID,
+			Hotel:             room.Hotel,
+			RoomNumber:        room.RoomNumber,
+			AccommodationType: room.AccommodationType,
+			RoomType:          room.RoomType,
+			Floor:             room.Floor,
+			Capacity:          room.Capacity,
+			BedType:           room.BedType,
+			Size:              room.Size,
+			Description:       room.Description,
+			IsActive:          room.IsActive,
+			Amenities:         room.Amenities,
+			Images:            room.Images,
+			CreatedAt:         room.CreatedAt,
+			UpdatedAt:         room.UpdatedAt,
 		}
 	}
 	return responses

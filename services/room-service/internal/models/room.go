@@ -4,21 +4,52 @@ import (
 	"time"
 )
 
-// Room represents a hotel room entity
+// Hotel is the property that owns bookable accommodations.
+type Hotel struct {
+	ID           int64        `json:"id" gorm:"primaryKey;autoIncrement"`
+	Name         string       `json:"name" gorm:"not null;size:200"`
+	PropertyType string       `json:"property_type" gorm:"not null;size:50"`
+	City         string       `json:"city" gorm:"not null;size:100"`
+	Country      string       `json:"country" gorm:"not null;size:100"`
+	Address      string       `json:"address" gorm:"size:300"`
+	Images       []HotelImage `json:"images" gorm:"foreignKey:HotelID"`
+	CreatedAt    time.Time    `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt    time.Time    `json:"updated_at" gorm:"autoUpdateTime"`
+}
+
+func (Hotel) TableName() string { return "hotels" }
+
+// HotelImage belongs to the property and is distinct from room photography.
+type HotelImage struct {
+	ID        int64  `json:"id" gorm:"primaryKey;autoIncrement"`
+	HotelID   int64  `json:"hotel_id" gorm:"not null;index"`
+	URL       string `json:"url" gorm:"not null;size:1000"`
+	Title     string `json:"title" gorm:"size:200"`
+	IsPrimary bool   `json:"is_primary" gorm:"default:false"`
+	SortOrder int    `json:"sort_order" gorm:"default:0"`
+}
+
+func (HotelImage) TableName() string { return "hotel_images" }
+
+// Room is a bookable accommodation. The legacy name is retained because
+// reservation and booking contracts identify it by room_id.
 // Note: Pricing information has been moved to Pricing Service
 type Room struct {
-	ID          int64      `json:"id" gorm:"primaryKey;autoIncrement"`
-	RoomNumber  string     `json:"room_number" gorm:"uniqueIndex;not null;size:50"`
-	RoomType    string     `json:"room_type" gorm:"not null;size:100"`
-	Floor       int        `json:"floor" gorm:"not null"`
-	Capacity    int        `json:"capacity" gorm:"not null"`
-	BedType     string     `json:"bed_type" gorm:"size:100"`
-	Size        float64    `json:"size" gorm:"type:decimal(10,2)"`
-	Description string     `json:"description" gorm:"type:text"`
-	IsActive    bool       `json:"is_active" gorm:"default:true"`
-	CreatedAt   time.Time  `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt   time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
-	DeletedAt   *time.Time `json:"deleted_at,omitempty" gorm:"index"`
+	ID                int64      `json:"id" gorm:"primaryKey;autoIncrement"`
+	HotelID           int64      `json:"hotel_id" gorm:"not null;index"`
+	Hotel             Hotel      `json:"hotel" gorm:"foreignKey:HotelID"`
+	RoomNumber        string     `json:"room_number" gorm:"not null;size:50"`
+	AccommodationType string     `json:"accommodation_type" gorm:"not null;default:'room';size:50"`
+	RoomType          string     `json:"room_type" gorm:"not null;size:100"`
+	Floor             int        `json:"floor" gorm:"not null"`
+	Capacity          int        `json:"capacity" gorm:"not null"`
+	BedType           string     `json:"bed_type" gorm:"size:100"`
+	Size              float64    `json:"size" gorm:"type:decimal(10,2)"`
+	Description       string     `json:"description" gorm:"type:text"`
+	IsActive          bool       `json:"is_active" gorm:"default:true"`
+	CreatedAt         time.Time  `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt         time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
+	DeletedAt         *time.Time `json:"deleted_at,omitempty" gorm:"index"`
 
 	// Relationships
 	Amenities      []RoomAmenity      `json:"amenities,omitempty" gorm:"foreignKey:RoomID;constraint:OnDelete:CASCADE"`

@@ -69,6 +69,25 @@ paths:
         '409': { description: Room not available for the requested dates (caller maps this to a business-rule failure) }
         '500': { description: Internal error }
 
+  /api/rooms/{id}/confirm:
+    post:
+      operationId: confirmRoom
+      description: Converts a live hold to a permanent reservation by clearing reserved_until. Repeated confirmation succeeds; expired or released holds cannot be revived.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleaseRoomRequest' }
+      responses:
+        '200': { description: Confirmed permanently }
+        '400': { description: Invalid room id or request body }
+        '409': { description: Live reservation hold not found }
+
   /api/rooms/{id}/release:
     post:
       operationId: releaseRoom
@@ -117,7 +136,7 @@ components:
         booking_reference: { type: string }
         check_in: { type: string, format: date-time }
         check_out: { type: string, format: date-time }
-        reserved_until: { type: string, format: date-time }
+        reserved_until: { type: string, format: date-time, nullable: true, description: 'Null for a permanent reservation returned by an idempotent reserve retry.' }
         status: { type: string }
 
     ReleaseRoomRequest:

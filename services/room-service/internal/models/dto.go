@@ -4,29 +4,33 @@ import "time"
 
 // CreateRoomRequest represents the request to create a new room
 type CreateRoomRequest struct {
-	RoomNumber  string             `json:"room_number" binding:"required,min=1,max=50"`
-	RoomType    string             `json:"room_type" binding:"required,max=100"`
-	Floor       int                `json:"floor" binding:"required"`
-	Capacity    int                `json:"capacity" binding:"required,min=1,max=20"`
-	BedType     string             `json:"bed_type" binding:"max=100"`
-	Size        float64            `json:"size" binding:"min=0"`
-	Description string             `json:"description"`
-	Amenities   []AmenityRequest   `json:"amenities"`
-	Images      []RoomImageRequest `json:"images"`
+	HotelID           int64              `json:"hotel_id" binding:"required,min=1"`
+	RoomNumber        string             `json:"room_number" binding:"required,min=1,max=50"`
+	AccommodationType string             `json:"accommodation_type" binding:"required,oneof=room villa entire_accommodation"`
+	RoomType          string             `json:"room_type" binding:"required,max=100"`
+	Floor             int                `json:"floor" binding:"required"`
+	Capacity          int                `json:"capacity" binding:"required,min=1,max=20"`
+	BedType           string             `json:"bed_type" binding:"max=100"`
+	Size              float64            `json:"size" binding:"min=0"`
+	Description       string             `json:"description"`
+	Amenities         []AmenityRequest   `json:"amenities"`
+	Images            []RoomImageRequest `json:"images"`
 }
 
 // UpdateRoomRequest represents the request to update a room
 type UpdateRoomRequest struct {
-	RoomNumber  *string            `json:"room_number,omitempty" binding:"omitempty,min=1,max=50"`
-	RoomType    *string            `json:"room_type,omitempty" binding:"omitempty,max=100"`
-	Floor       *int               `json:"floor,omitempty"`
-	Capacity    *int               `json:"capacity,omitempty" binding:"omitempty,min=1,max=20"`
-	BedType     *string            `json:"bed_type,omitempty" binding:"omitempty,max=100"`
-	Size        *float64           `json:"size,omitempty" binding:"omitempty,min=0"`
-	Description *string            `json:"description,omitempty"`
-	IsActive    *bool              `json:"is_active,omitempty"`
-	Amenities   []AmenityRequest   `json:"amenities,omitempty"`
-	Images      []RoomImageRequest `json:"images,omitempty"`
+	HotelID           *int64             `json:"hotel_id,omitempty" binding:"omitempty,min=1"`
+	RoomNumber        *string            `json:"room_number,omitempty" binding:"omitempty,min=1,max=50"`
+	AccommodationType *string            `json:"accommodation_type,omitempty" binding:"omitempty,oneof=room villa entire_accommodation"`
+	RoomType          *string            `json:"room_type,omitempty" binding:"omitempty,max=100"`
+	Floor             *int               `json:"floor,omitempty"`
+	Capacity          *int               `json:"capacity,omitempty" binding:"omitempty,min=1,max=20"`
+	BedType           *string            `json:"bed_type,omitempty" binding:"omitempty,max=100"`
+	Size              *float64           `json:"size,omitempty" binding:"omitempty,min=0"`
+	Description       *string            `json:"description,omitempty"`
+	IsActive          *bool              `json:"is_active,omitempty"`
+	Amenities         []AmenityRequest   `json:"amenities,omitempty"`
+	Images            []RoomImageRequest `json:"images,omitempty"`
 }
 
 // AmenityRequest represents an amenity in create/update requests
@@ -48,18 +52,22 @@ type RoomImageRequest struct {
 
 // SearchRoomsRequest represents the request to search for rooms
 type SearchRoomsRequest struct {
-	CheckIn     *time.Time `form:"checkIn" binding:"omitempty"`
-	CheckOut    *time.Time `form:"checkOut" binding:"omitempty"`
-	Adults      int        `form:"adults" binding:"omitempty,min=1"`
-	Children    int        `form:"children" binding:"omitempty,min=0"`
-	MinPrice    *float64   `form:"minPrice" binding:"omitempty,min=0"`
-	MaxPrice    *float64   `form:"maxPrice" binding:"omitempty,min=0"`
-	RoomType    string     `form:"roomType"`
-	MinCapacity int        `form:"minCapacity" binding:"omitempty,min=1"`
-	Amenities   []string   `form:"amenities"`
-	Page        int        `form:"page" binding:"omitempty,min=1"`
-	PageSize    int        `form:"pageSize" binding:"omitempty,min=1,max=100"`
-	SortBy      string     `form:"sortBy"` // price_asc, price_desc, capacity_asc, capacity_desc
+	HotelID           int64      `form:"hotelId" binding:"omitempty,min=1"`
+	HotelQuery        string     `form:"hotelQuery" binding:"omitempty,max=200"`
+	PropertyType      string     `form:"propertyType" binding:"omitempty,oneof=hotel hostel aparthotel resort guesthouse villa holiday_home cabin"`
+	AccommodationType string     `form:"accommodationType"`
+	CheckIn           *time.Time `form:"checkIn" binding:"omitempty"`
+	CheckOut          *time.Time `form:"checkOut" binding:"omitempty"`
+	Adults            int        `form:"adults" binding:"omitempty,min=1"`
+	Children          int        `form:"children" binding:"omitempty,min=0"`
+	MinPrice          *float64   `form:"minPrice" binding:"omitempty,min=0"`
+	MaxPrice          *float64   `form:"maxPrice" binding:"omitempty,min=0"`
+	RoomType          string     `form:"roomType"`
+	MinCapacity       int        `form:"minCapacity" binding:"omitempty,min=1"`
+	Amenities         []string   `form:"amenities"`
+	Page              int        `form:"page" binding:"omitempty,min=1"`
+	PageSize          int        `form:"pageSize" binding:"omitempty,min=1,max=100"`
+	SortBy            string     `form:"sortBy"` // price_asc, price_desc, capacity_asc, capacity_desc
 }
 
 // CheckAvailabilityRequest represents the request to check room availability
@@ -88,19 +96,22 @@ type ReleaseRoomRequest struct {
 
 // RoomResponse represents the response for a room
 type RoomResponse struct {
-	ID          int64         `json:"id"`
-	RoomNumber  string        `json:"room_number"`
-	RoomType    string        `json:"room_type"`
-	Floor       int           `json:"floor"`
-	Capacity    int           `json:"capacity"`
-	BedType     string        `json:"bed_type"`
-	Size        float64       `json:"size"`
-	Description string        `json:"description"`
-	IsActive    bool          `json:"is_active"`
-	Amenities   []RoomAmenity `json:"amenities"`
-	Images      []RoomImage   `json:"images"`
-	CreatedAt   time.Time     `json:"created_at"`
-	UpdatedAt   time.Time     `json:"updated_at"`
+	ID                int64         `json:"id"`
+	HotelID           int64         `json:"hotel_id"`
+	Hotel             Hotel         `json:"hotel"`
+	RoomNumber        string        `json:"room_number"`
+	AccommodationType string        `json:"accommodation_type"`
+	RoomType          string        `json:"room_type"`
+	Floor             int           `json:"floor"`
+	Capacity          int           `json:"capacity"`
+	BedType           string        `json:"bed_type"`
+	Size              float64       `json:"size"`
+	Description       string        `json:"description"`
+	IsActive          bool          `json:"is_active"`
+	Amenities         []RoomAmenity `json:"amenities"`
+	Images            []RoomImage   `json:"images"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
 }
 
 // SearchRoomsResponse represents the response for room search
@@ -123,13 +134,13 @@ type AvailabilityResponse struct {
 
 // ReserveRoomResponse represents the response for room reservation
 type ReserveRoomResponse struct {
-	ReservationID    int64     `json:"reservation_id"`
-	RoomID           int64     `json:"room_id"`
-	BookingReference string    `json:"booking_reference"`
-	CheckIn          time.Time `json:"check_in"`
-	CheckOut         time.Time `json:"check_out"`
-	ReservedUntil    time.Time `json:"reserved_until"`
-	Status           string    `json:"status"`
+	ReservationID    int64      `json:"reservation_id"`
+	RoomID           int64      `json:"room_id"`
+	BookingReference string     `json:"booking_reference"`
+	CheckIn          time.Time  `json:"check_in"`
+	CheckOut         time.Time  `json:"check_out"`
+	ReservedUntil    *time.Time `json:"reserved_until"`
+	Status           string     `json:"status"`
 }
 
 // ErrorResponse represents an error response

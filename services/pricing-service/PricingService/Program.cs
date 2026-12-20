@@ -4,6 +4,8 @@ using PricingService.Application;
 using PricingService.Infrastructure;
 using PricingService.Middleware;
 using PricingService.Services;
+using PricingService.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +20,7 @@ Log.Logger = new LoggerConfiguration()
 builder.Host.UseSerilog();
 
 // Add services to the container
+builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
@@ -34,6 +37,13 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+// Opt-in for local deployments; production migrations should be run separately.
+if (builder.Configuration.GetValue<bool>("Database:AutoMigrate"))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<PricingDbContext>().Database.Migrate();
+}
+
 // Configure the HTTP request pipeline
 if (app.Environment.IsDevelopment())
 {
@@ -49,6 +59,21 @@ app.UseMetricServer();
 app.UseHttpMetrics();
 
 app.UseRouting();
+app.Use(async (context, next) =>
+{
+    var action = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();
+    if (action?.ControllerName == "PricingRules" ||
+        (action?.ControllerName == "Pricing" && !HttpMethods.IsGet(context.Request.Method) &&
+         !string.Equals(action.AttributeRouteInfo?.Template, "api/Pricing/calculate", StringComparison.OrdinalIgnoreCase)))
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://auth-service:8080/validate-admin");
+        request.Headers.TryAddWithoutValidation("Authorization", context.Request.Headers.Authorization.ToString());
+        var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient();
+        using var response = await client.SendAsync(request, context.RequestAborted);
+        if (response.StatusCode != System.Net.HttpStatusCode.NoContent) { context.Response.StatusCode = 403; return; }
+    }
+    await next();
+});
 app.UseAuthorization();
 
 app.MapControllers();
