@@ -16,4 +16,7 @@ public class InventoryGatewaySimulated : IInventoryGateway
 
     public Task ReleaseAsync(Guid bookingId, long roomId, CancellationToken ct)
         => Task.CompletedTask;
+
+    public Task ConfirmAsync(Guid bookingId, long roomId, CancellationToken ct)
+        => Task.CompletedTask;
 }

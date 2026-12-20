@@ -17,6 +17,6 @@ namespace BookingService.Infrastructure.Jobs
         }
 
         public Task Execute(Guid bookingId, string reason) =>
-            _publish.Publish(new CancelBookingCommand(bookingId, reason));
+            _publish.Publish(new Bookings.Contracts.CancelBooking(bookingId, reason));
     }
 }

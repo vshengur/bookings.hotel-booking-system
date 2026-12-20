@@ -18,6 +18,8 @@ Thumbs.db
 
 # Logs
 *.log
+*.clef
+.bookmark
 logs/
 
 # Dependencies

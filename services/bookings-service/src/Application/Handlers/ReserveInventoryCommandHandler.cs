@@ -27,7 +27,7 @@ public class ReserveInventoryCommandHandler : IRequestHandler<ReserveInventoryCo
     public async Task Handle(ReserveInventoryCommand r, CancellationToken ct)
     {
         var booking = await _uow.Bookings.GetAsync(r.BookingId, ct)
-            ?? throw new InvalidOperationException($"Booking {r.BookingId} not found");
+            ?? throw new BookingNotFoundException(r.BookingId);
 
         foreach (var roomId in booking.Items.Select(i => i.RoomId).Distinct())
             await _inv.ReserveAsync(booking.Id, roomId, booking.CheckInDate, booking.CheckOutDate, ct);

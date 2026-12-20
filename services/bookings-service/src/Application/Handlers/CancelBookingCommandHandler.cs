@@ -1,4 +1,3 @@
-using Bookings.Common.Exceptions;
 
 using BookingService.Application.Commands;
 using BookingService.Application.Interfaces;
@@ -26,22 +25,14 @@ public class CancelBookingCommandHandler : IRequestHandler<CancelBookingCommand>
     public async Task Handle(CancelBookingCommand request, CancellationToken cancellationToken)
     {
         var booking = await _uow.Bookings.GetAsync(request.BookingId, cancellationToken)
-            ?? throw new InvalidOperationException($"Booking {request.BookingId} not found");
+            ?? throw new BookingNotFoundException(request.BookingId);
 
-        if (booking.Status is BookingStatus.Cancelled or BookingStatus.Confirmed)
-            throw new BusinessRuleException("Booking is already finalised");
+        booking.ValidateCancellationRequest(request.Reason);
 
-        var shouldReleaseInventory = booking.Status is BookingStatus.AwaitingPayment or BookingStatus.Reserved;
-        var shouldRefundPayment = booking.Status is BookingStatus.Reserved;
-
+        // The durable cancellation event closes or refunds the intent based on
+        // its actual outcome, even if payment finishes while this command waits.
         await _sender.Send(
             new SetBookingStatusCommand(request.BookingId, BookingStatus.Cancelled, request.Reason),
             cancellationToken);
-
-        if (shouldReleaseInventory)
-            await _sender.Send(new ReleaseInventoryCommand(request.BookingId), cancellationToken);
-
-        if (shouldRefundPayment)
-            await _sender.Send(new RefundPaymentCommand(request.BookingId), cancellationToken);
     }
 }

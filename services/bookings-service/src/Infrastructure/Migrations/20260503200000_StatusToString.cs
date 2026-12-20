@@ -1,10 +1,14 @@
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using BookingService.Infrastructure.Persistence;
 
 #nullable disable
 
 namespace BookingService.Infrastructure.Migrations
 {
     /// <inheritdoc />
+    [DbContext(typeof(BookingDbContext))]
+    [Migration("20260503200000_StatusToString")]
     public partial class StatusToString : Migration
     {
         /// <inheritdoc />

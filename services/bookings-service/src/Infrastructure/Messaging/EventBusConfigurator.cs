@@ -1,4 +1,4 @@
-﻿using Bookings.Common;
+using Bookings.Common;
 
 using BookingService.Infrastructure.Messaging.MassTransit;
 using BookingService.Infrastructure.Persistence;
@@ -45,8 +45,8 @@ namespace BookingService.Infrastructure.Messaging
                 {
                     busCfg.Host(new Uri(rabbitMqHost), "/", h =>
                     {
-                        h.Username("guest");
-                        h.Password("guest");
+                        h.Username(cfg["RabbitMq:Username"] ?? "guest");
+                        h.Password(cfg["RabbitMq:Password"] ?? "guest");
                     });
 
                     // Глобальный Retry (5 попыток, экспонента)

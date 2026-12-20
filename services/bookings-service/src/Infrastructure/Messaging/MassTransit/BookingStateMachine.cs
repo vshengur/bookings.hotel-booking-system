@@ -1,4 +1,5 @@
-﻿using Bookings.Common.ValueObjects;
+using BookingService.Infrastructure.UoW;
+using Bookings.Common.ValueObjects;
 using Bookings.Contracts;
 
 using BookingService.Application;
@@ -31,13 +32,13 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
     public Event<PaymentAuthorized> PaymentAuthorizedEvt { get; private set; } = default!;
     public Event<PaymentFailed> PaymentFailedEvt { get; private set; } = default!;
     public Event<PmsConfirmed> PmsConfirmedEvt { get; private set; } = default!;
+    public Event<BookingCancellationRecorded> CancellationRecorded { get; private set; } = default!;
     public Event<CancelBooking> CancelBookingEvt { get; private set; } = default!;
 
     public BookingStateMachine()
     {
         InstanceState(x => x.CurrentState);
 
-        //Event(() => CreateBookingEvt, x => x.CorrelateById(m => m.Message.BookingId));
         Event(() => CreateBookingEvt, x =>
         {
             x.CorrelateById(m => m.Message.BookingId);
@@ -48,9 +49,22 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
                 Created = DateTime.UtcNow
             });
         });
-        Event(() => PaymentAuthorizedEvt, x => x.CorrelateById(m => m.Message.BookingId));
-        Event(() => PaymentFailedEvt, x => x.CorrelateById(m => m.Message.BookingId));
+        Event(() => PaymentAuthorizedEvt, x =>
+        {
+            x.CorrelateById(m => m.Message.BookingId);
+            x.OnMissingInstance(m => m.Redeliver(ConfigurePaymentRedelivery));
+        });
+        Event(() => PaymentFailedEvt, x =>
+        {
+            x.CorrelateById(m => m.Message.BookingId);
+            x.OnMissingInstance(m => m.Redeliver(ConfigurePaymentRedelivery));
+        });
         Event(() => PmsConfirmedEvt, x => x.CorrelateById(m => m.Message.BookingId));
+        Event(() => CancellationRecorded, x =>
+        {
+            x.CorrelateById(m => m.Message.BookingId);
+            x.OnMissingInstance(m => m.Redeliver(ConfigurePaymentRedelivery));
+        });
         Event(() => CancelBookingEvt, x => x.CorrelateById(m => m.Message.BookingId));
 
         Schedule(() => PaymentTimeout, x => x.PaymentTimeoutTokenId, s =>
@@ -67,14 +81,27 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
 
                     await mediator.Send(
                         new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.AwaitingPayment), ctx.CancellationToken);
-                    await mediator.Send(
-                        new ReserveInventoryCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
+                    // Creation already acquired inventory before persisting the booking.
+                    // Reacquiring here could restore a room just released by cancellation.
                     await mediator.Send(
                         new CreatePaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
                 })
                 .Schedule(PaymentTimeout, ctx => new PaymentTimeoutExpired(ctx.Saga.CorrelationId))
                 .TransitionTo(AwaitingPayment)
+                .Catch<BookingAlreadyCancelledException>(cancelled => cancelled.TransitionTo(Cancelled))
+                .Catch<Exception>(failure => failure
+                    .ThenAsync(async ctx =>
+                    {
+                        var mediator = GetRequired<IMediator, CreateBooking>(ctx);
+                        await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Failed), ctx.CancellationToken);
+                        await mediator.Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
+                    })
+                    .TransitionTo(Failed))
         );
+
+        // Outbox delivery is at least once. A replay must not reopen a booking.
+        During(AwaitingPayment, Reserved, Confirmed, Ignore(CreateBookingEvt));
+        During(Cancelled, Failed, Ignore(CreateBookingEvt));
 
         During(AwaitingPayment,
             When(PaymentAuthorizedEvt)
@@ -89,32 +116,57 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
                     await mediator.Send(new RequestPmsConfirmationCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
                 })
                 .Unschedule(PaymentTimeout)
-                .TransitionTo(Reserved),
+                .TransitionTo(Reserved)
+                // The HTTP transaction already released the room. Keep the saga
+                // waiting for its durable cancellation event to own compensation.
+                .Catch<BookingAlreadyCancelledException>(cancelled => cancelled.Then(_ => { })),
 
             When(PaymentFailedEvt)
                 .ThenAsync(async ctx =>
                 {
                     var mediator = GetRequired<IMediator, PaymentFailed>(ctx);
-                    await mediator.Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
                     await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Failed), ctx.CancellationToken);
+                    await mediator.Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
                 })
                 .Publish(ctx =>
                     new BookingCancelled(ctx.Saga.CorrelationId, ctx.Message.Error))
                 .Unschedule(PaymentTimeout)
-                .TransitionTo(Failed),
+                .TransitionTo(Failed)
+                .Catch<BookingAlreadyCancelledException>(cancelled => cancelled.Then(_ => { })),
 
             When(PaymentTimeout.Received)
-                .ThenAsync(async ctx =>
+                .IfElseAsync(async ctx =>
+                {
+                    // Older API cancellations and failed compensation may leave a scheduled message.
+                    var repo = GetRequired<IBookingRepository>(ctx);
+                    var current = await repo.GetAsync(ctx.Saga.CorrelationId, ctx.CancellationToken);
+                    return current?.Status == BookingStatus.Cancelled;
+                },
+                terminal => terminal
+                    .ThenAsync(ctx => GetRequired<IMediator>(ctx)
+                        .Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken))
+                    .TransitionTo(Cancelled),
+                pending => pending.IfElseAsync(async ctx =>
+                {
+                    var repo = GetRequired<IBookingRepository>(ctx);
+                    var current = await repo.GetAsync(ctx.Saga.CorrelationId, ctx.CancellationToken);
+                    return current?.Status == BookingStatus.Failed;
+                },
+                failed => failed.TransitionTo(Failed),
+                active => active.ThenAsync(async ctx =>
                 {
                     var mediator = GetRequired<IMediator>(ctx);
                     await mediator.Send(
                         new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Expired),
                         ctx.CancellationToken);
+                    await mediator.Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
                 })
-                .Publish(ctx => new CancelBooking(ctx.Saga.CorrelationId, "Payment timeout"))
-                .TransitionTo(Cancelled)
+                .Publish(ctx => new BookingCancelled(ctx.Saga.CorrelationId, "Payment timeout"))
+                .TransitionTo(Cancelled)))
+                .Catch<BookingAlreadyCancelledException>(cancelled => cancelled.Then(_ => { }))
         );
 
+        During(Confirmed, Ignore(PmsConfirmedEvt));
         During(Reserved,
             When(PmsConfirmedEvt)
                 .Then(ctx => {
@@ -123,30 +175,57 @@ public class BookingStateMachine : MassTransitStateMachine<BookingState>
                 })
                 .ThenAsync(async ctx => {
                     var mediator = GetRequired<IMediator, PmsConfirmed>(ctx);
-                    await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Confirmed), ctx.CancellationToken);
+                    await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Confirmed)
+                        { PmsNumber = ctx.Message.PmsNumber }, ctx.CancellationToken);
                 })
-                .TransitionTo(Confirmed),
+                .TransitionTo(Confirmed)
+                .Catch<BookingAlreadyCancelledException>(cancelled => cancelled.Then(_ => { }))
+        );
 
+        // The HTTP cancellation already released inventory. Close the unpaid intent
+        // from the durable cancellation event, including a payment racing cancellation.
+        During(AwaitingPayment, Reserved, Confirmed,
+            When(CancellationRecorded)
+                .ThenAsync(ctx => GetRequired<IMediator, BookingCancellationRecorded>(ctx)
+                    .Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken))
+                .Unschedule(PaymentTimeout)
+                .TransitionTo(Cancelled));
+
+        During(AwaitingPayment, Reserved, Confirmed,
             When(CancelBookingEvt)
                 .ThenAsync(async ctx =>
                 {
                     var mediator = GetRequired<IMediator, CancelBooking>(ctx);
+                    await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Cancelled, ctx.Message.Reason), ctx.CancellationToken);
                     await mediator.Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
-                    await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Cancelled), ctx.CancellationToken);
                 })
+                .Unschedule(PaymentTimeout)
                 .TransitionTo(Cancelled)
         );
 
-        DuringAny(
-            When(CancelBookingEvt)
-                .ThenAsync(async ctx =>
-                {
-                    var mediator = GetRequired<IMediator, CancelBooking>(ctx);
-                    await mediator.Send(new RefundPaymentCommand(ctx.Saga.CorrelationId), ctx.CancellationToken);
-                    await mediator.Send(new SetBookingStatusCommand(ctx.Saga.CorrelationId, BookingStatus.Cancelled), ctx.CancellationToken);
-                })
-                .TransitionTo(Cancelled)
-        );
+        During(Cancelled, Failed,
+            Ignore(CancellationRecorded),
+            Ignore(CancelBookingEvt),
+            Ignore(PaymentFailedEvt),
+            Ignore(PaymentAuthorizedEvt),
+            Ignore(PmsConfirmedEvt),
+            Ignore(PaymentTimeout.Received));
+
+        During(Reserved, Confirmed,
+            Ignore(PaymentTimeout.Received),
+            Ignore(PaymentAuthorizedEvt),
+            Ignore(PaymentFailedEvt));
+    }
+
+    // The provider can reply before the initial CreateBooking transaction commits
+    // the saga to MongoDB. Let Hangfire redeliver without holding a consumer slot.
+    private static void ConfigurePaymentRedelivery<T>(IMissingInstanceRedeliveryConfigurator<BookingState, T> retry)
+        where T : class
+    {
+        retry.UseMessageScheduler = true;
+        retry.Intervals(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3),
+            TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
+        retry.OnRedeliveryLimitReached(missing => missing.Fault());
     }
 
     // Overloads to support contexts with and without TData (Automatonymous BehaviorContext<TSaga> / BehaviorContext<TSaga,TData>)

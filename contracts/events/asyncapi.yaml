@@ -3,7 +3,7 @@ info:
   title: Hotel Booking System — Async Contracts
   version: 1.0.0
   description: >
-    RabbitMQ/MassTransit message contracts exchanged between bookings-service and payment-service.
+    RabbitMQ/MassTransit message contracts for bookings-service, payment-service and notification-service.
     Reverse-engineered from source (common/Booking.Sharing/Booking.Contracts/Messages.cs,
     services/payment-service/src/PaymentService.Application/Messages/*.cs) — this file is the
     single source of truth going forward; update it in the same PR that changes a message shape.
@@ -19,6 +19,13 @@ servers:
     protocol: amqp
 
 channels:
+  bookingStatusNotifications:
+    address: booking-status-notifications-v1
+    description: Durable queue addressed directly by the booking outbox.
+    messages:
+      bookingStatusChangedV1:
+        $ref: '#/components/messages/BookingStatusChangedV1'
+
   paymentStatusChanged:
     address: 'PaymentService.Application.Messages:PaymentStatusChanged'
     description: Published by payment-service when the PSP settles a payment intent.
@@ -198,6 +205,22 @@ components:
           bookingId:
             type: string
             format: uuid
+
+    BookingStatusChangedV1:
+      payload:
+        type: object
+        required: [eventId, bookingId, guestId, status, checkIn, checkOut, occurredAt]
+        properties:
+          eventId: {type: string, format: uuid}
+          bookingId: {type: string, format: uuid}
+          guestId: {type: string, format: uuid}
+          status: {type: string, enum: [Created, Reserved, Confirmed, Cancelled, Failed, Expired]}
+          checkIn: {type: string, format: date}
+          checkOut: {type: string, format: date}
+          occurredAt: {type: string, format: date-time}
+          pmsNumber:
+            type: [string, 'null']
+            description: Optional confirmation number for Confirmed only. Absent in older events.
 
     PmsConfirmed:
       payload:

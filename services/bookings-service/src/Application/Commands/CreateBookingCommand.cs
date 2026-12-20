@@ -14,5 +14,7 @@ public record CreateBookingCommand(
     Guid GuestId,
     DateOnly CheckIn,
     DateOnly CheckOut,
-    IReadOnlyCollection<BookingLineItem> Items,
-    string? PromoCode) : IRequest;
+    IReadOnlyCollection<CreateBookingItem> Items,
+    string? PromoCode) : IRequest, IBookingCommand;
+
+public record CreateBookingItem(long RoomId, int Adults, int Children, int Nights, Money PricePerNight);

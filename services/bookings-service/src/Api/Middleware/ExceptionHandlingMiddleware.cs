@@ -1,4 +1,6 @@
 using Bookings.Common.Exceptions;
+using BookingService.Application.Validation;
+using BookingService.Application.Interfaces;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -40,6 +42,14 @@ public class ExceptionHandlingMiddleware
                 "Booking update conflict",
                 "The booking was changed by another request. Reload and try again.");
         }
+        catch (InputValidationException ex)
+        {
+            await WriteProblemDetailsAsync(context, StatusCodes.Status400BadRequest, "Invalid request", ex.Message);
+        }
+        catch (BookingNotFoundException ex)
+        {
+            await WriteProblemDetailsAsync(context, StatusCodes.Status404NotFound, "Booking not found", ex.Message);
+        }
         catch (BusinessRuleException ex)
         {
             _logger.LogWarning(ex, "Business rule violation for {Method} {Path}",
@@ -49,17 +59,6 @@ public class ExceptionHandlingMiddleware
                 context,
                 StatusCodes.Status409Conflict,
                 "Business rule violation",
-                ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogWarning(ex, "Resource not found for {Method} {Path}",
-                context.Request.Method, context.Request.Path);
-
-            await WriteProblemDetailsAsync(
-                context,
-                StatusCodes.Status404NotFound,
-                "Resource not found",
                 ex.Message);
         }
         catch (Exception ex)

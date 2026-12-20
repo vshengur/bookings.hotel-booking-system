@@ -14,6 +14,8 @@ using System.Threading.Tasks;
 
 namespace BookingService.Infrastructure.Adapters;
 
+public sealed class HoldUnavailableException(string message) : BusinessRuleException(message);
+
 public class RoomServiceInventoryGateway : IInventoryGateway
 {
     private readonly HttpClient _httpClient;
@@ -120,6 +122,18 @@ public class RoomServiceInventoryGateway : IInventoryGateway
             $"Room release failed for room {roomId}: {error}",
             null,
             response.StatusCode);
+    }
+
+    public async Task ConfirmAsync(Guid bookingId, long roomId, CancellationToken ct)
+    {
+        using var response = await _httpClient.PostAsJsonAsync(
+            $"/api/rooms/{roomId}/confirm", new ReleaseRoomRequest(bookingId.ToString()), ct);
+        if (response.IsSuccessStatusCode)
+            return;
+        var error = await ReadErrorAsync(response, ct);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new HoldUnavailableException(error);
+        throw new HttpRequestException($"Room confirmation failed for room {roomId}: {error}", null, response.StatusCode);
     }
 
     private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)

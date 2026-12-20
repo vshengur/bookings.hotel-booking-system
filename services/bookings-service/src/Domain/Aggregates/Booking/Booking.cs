@@ -11,6 +11,8 @@ using System.Linq;
 
 namespace BookingService.Domain.Aggregates.Booking;
 
+public sealed class BookingAlreadyCancelledException() : BusinessRuleException("Booking is already cancelled");
+
 public sealed class Booking : Entity, IAggregateRoot
 {
     private readonly List<BookingLineItem> _items = [];
@@ -28,7 +30,7 @@ public sealed class Booking : Entity, IAggregateRoot
 
     private Booking() { } // ��� ORM
 
-    protected internal Booking(Guid id, Guid guestId, DateOnly checkIn, DateOnly checkOut)
+    private Booking(Guid id, Guid guestId, DateOnly checkIn, DateOnly checkOut)
         :base()
     {
         Id = id;
@@ -59,40 +61,81 @@ public sealed class Booking : Entity, IAggregateRoot
         ArgumentOutOfRangeException.ThrowIfNegative(adults);
         ArgumentOutOfRangeException.ThrowIfNegative(children);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(nights);
+        if (adults == 0 && children == 0) throw new BusinessRuleException("Room must have at least one guest");
+
+        ValidateLineItemPrice(roomId, pricePerNight);
 
         _items.Add(new BookingLineItem(Id, roomId, adults, children, nights, pricePerNight));
     }
 
+    public static void ValidateLineItemPrice(long roomId, Money pricePerNight)
+    {
+        ArgumentNullException.ThrowIfNull(pricePerNight);
+        if (pricePerNight.Amount <= 0) throw new BusinessRuleException($"Room {roomId} must have a positive nightly price");
+        if (string.IsNullOrWhiteSpace(pricePerNight.Currency)) throw new BusinessRuleException($"Room {roomId} must have a currency");
+    }
+
+    // Validate before performing external inventory operations, and also enforce it on direct domain calls.
+    public void ValidateTransition(BookingStatus target, string? reason = null)
+    {
+        if (Status == BookingStatus.Cancelled && target != Status)
+            throw new BookingAlreadyCancelledException();
+        if (Status is BookingStatus.Expired or BookingStatus.Failed && target != Status)
+            throw new BusinessRuleException("A terminal booking cannot change status");
+        if (Status == BookingStatus.Confirmed && target is not (BookingStatus.Cancelled or BookingStatus.Confirmed))
+            throw new BusinessRuleException("A confirmed booking can only be cancelled");
+        if (target == BookingStatus.Cancelled && string.IsNullOrWhiteSpace(reason))
+            throw new BusinessRuleException("Cancellation reason is required");
+        if (target == Status) return;
+        if (target is BookingStatus.Created or BookingStatus.Pending || !Enum.IsDefined(target))
+            throw new BusinessRuleException("Unsupported booking status transition");
+        if (target == BookingStatus.AwaitingPayment && Status != BookingStatus.Created)
+            throw new BusinessRuleException("Booking must be Created to perform this operation.");
+        if (target == BookingStatus.Reserved && Status != BookingStatus.AwaitingPayment)
+            throw new BusinessRuleException("Booking must be AwaitingPayment to perform this operation.");
+        if (target == BookingStatus.Expired && Status != BookingStatus.AwaitingPayment)
+            throw new BusinessRuleException("Only a booking awaiting payment can expire");
+        if (target == BookingStatus.Failed && Status is not (BookingStatus.Created or BookingStatus.AwaitingPayment or BookingStatus.Reserved))
+            throw new BusinessRuleException("Booking cannot fail in its current state");
+        if (target == BookingStatus.Confirmed && Status != BookingStatus.Reserved)
+            throw new BusinessRuleException("Only a reserved booking can be confirmed");
+    }
+
+    public void ValidateCancellationRequest(string reason)
+    {
+        if (Status == BookingStatus.Cancelled)
+            throw new BusinessRuleException("Booking is already finalised");
+        ValidateTransition(BookingStatus.Cancelled, reason);
+    }
+
     public void MarkAwaitingPayment()
     {
-        EnsureState(BookingStatus.Created);
+        ValidateTransition(BookingStatus.AwaitingPayment);
+        if (Status == BookingStatus.AwaitingPayment) return;
         Status = BookingStatus.AwaitingPayment;
         AddEvent(new BookingPendingPaymentDomainEvent(Id));
     }
 
     public void MarkReserved()
     {
-        EnsureState(BookingStatus.AwaitingPayment);
+        ValidateTransition(BookingStatus.Reserved);
+        if (Status == BookingStatus.Reserved) return;
         Status = BookingStatus.Reserved;
         AddEvent(new BookingReservedDomainEvent(Id));
     }
 
     public void MarkConfirmed()
     {
-        EnsureState(BookingStatus.Reserved);
+        ValidateTransition(BookingStatus.Confirmed);
+        if (Status == BookingStatus.Confirmed) return;
         Status = BookingStatus.Confirmed;
+        ConfirmedAtUtc = DateTime.UtcNow;
         AddEvent(new BookingConfirmedDomainEvent(Id));
     }
 
     public void MarkCancelled(string reason)
     {
-        if (string.IsNullOrEmpty(reason))
-        {
-            throw new BusinessRuleException($"Status '{BookingStatus.Cancelled}' should have cancel reason");
-        }
-
-        if (Status is BookingStatus.Cancelled or BookingStatus.Confirmed)
-            throw new BusinessRuleException("Booking is already finalised");
+        ValidateCancellationRequest(reason);
 
         Status = BookingStatus.Cancelled;
         CancelledAtUtc = DateTime.UtcNow;
@@ -101,19 +144,18 @@ public sealed class Booking : Entity, IAggregateRoot
 
     public void MarkFailed()
     {
+        ValidateTransition(BookingStatus.Failed);
+        if (Status == BookingStatus.Failed) return;
         Status = BookingStatus.Failed;
         AddEvent(new BookingFailedDomainEvent(Id));
     }
 
     public void MarkExpired()
     {
+        ValidateTransition(BookingStatus.Expired);
+        if (Status == BookingStatus.Expired) return;
         Status = BookingStatus.Expired;
         AddEvent(new BookingExpiredDomainEvent(Id));
     }
 
-    private void EnsureState(BookingStatus required)
-    {
-        if (Status != required)
-            throw new BusinessRuleException($"Booking must be {required} to perform this operation.");
-    }
 }

@@ -16,9 +16,9 @@ namespace BookingService.Infrastructure.Integration;
 /// </summary>
 public class CreateBookingIntegrationPublisher : INotificationHandler<BookingInitiated>
 {
-    private readonly IBus _bus;
+    private readonly IPublishEndpoint _bus;
 
-    public CreateBookingIntegrationPublisher(IBus bus) =>
+    public CreateBookingIntegrationPublisher(IPublishEndpoint bus) =>
         _bus = bus;
 
     public Task Handle(BookingInitiated n, CancellationToken ct)

@@ -1,20 +1,22 @@
 # NOTIFY-001: Создать Notification Service с email-уведомлениями
 
-## Статус: Open
+## Статус: In Progress
+
+Основной PoC в Minikube использует [notification-service](../../services/notification-service/README.md), единый контракт BookingStatusChangedV1 и Mailpit. Для промышленной доставки остаются реальная адресация через Guest Service и выбор провайдера. Реализованы health check, Dockerfile и метрики Prometheus. В Minikube используется DNS Kubernetes, регистрация в Consul остаётся открытой.
 
 ## Описание
-Пользователь не получает никаких уведомлений о статусе бронирования. Для MVP необходим сервис, который слушает MassTransit events и отправляет email-уведомления при ключевых событиях: создание бронирования, успешная оплата, подтверждение, отмена.
+Сервис принимает события через MassTransit. В PoC он доставляет персональные уведомления в приложение и тестовые письма о создании, оплате, подтверждении, отмене, отказе и истечении брони в локальный Mailpit.
 
 ## Acceptance Criteria
-- [ ] AC-1: Сервис notification-service запускается, подписан на RabbitMQ events через MassTransit
-- [ ] AC-2: Consumer `BookingCreated` → отправляет email "Ваше бронирование создано, ожидается оплата"
-- [ ] AC-3: Consumer `PaymentAuthorized` → отправляет email "Оплата получена"
-- [ ] AC-4: Consumer `BookingConfirmed` (PmsConfirmed) → отправляет email "Бронирование подтверждено" с номером подтверждения
-- [ ] AC-5: Consumer `BookingCancelled` → отправляет email "Бронирование отменено"
-- [ ] AC-6: Consumer `BookingExpired` → отправляет email "Время оплаты истекло"
-- [ ] AC-7: Все отправленные уведомления логируются в БД (NotificationLog)
+- [x] AC-1: Сервис notification-service запускается, подписан на RabbitMQ events через MassTransit
+- [x] AC-2: Consumer `BookingCreated` → отправляет email "Ваше бронирование создано, ожидается оплата"
+- [x] AC-3: Consumer `PaymentAuthorized` → отправляет email "Оплата получена"
+- [x] AC-4: Consumer `BookingConfirmed` (PmsConfirmed) → отправляет email "Бронирование подтверждено" с номером подтверждения
+- [x] AC-5: Consumer `BookingCancelled` → отправляет email "Бронирование отменено"
+- [x] AC-6: Consumer `BookingExpired` → отправляет email "Время оплаты истекло"
+- [x] AC-7: Все отправленные уведомления логируются в БД (NotificationLog)
 - [ ] AC-8: Email provider конфигурируемый (для MVP — SMTP или SendGrid API)
-- [ ] AC-9: HTML email templates для каждого типа уведомления
+- [x] AC-9: HTML email templates для каждого типа уведомления
 - [ ] AC-10: Сервис зарегистрирован в Consul, health check, Prometheus metrics, Dockerfile
 
 ## Функциональные требования

@@ -20,8 +20,29 @@ namespace BookingService.Tests;
 [TestFixture]
 public class CancelBookingCommandHandlerTests
 {
+    [TestCase("expired")]
+    [TestCase("cancelled")]
+    [TestCase("blank-reason")]
+    public void Handle_InvalidCancellationDoesNotSendCommands(string scenario)
+    {
+        var booking = CreateAwaitingPaymentBooking();
+        if (scenario == "expired") booking.MarkExpired();
+        if (scenario == "cancelled") booking.MarkCancelled("Earlier cancellation");
+        var repository = new Mock<IBookingRepository>();
+        repository.Setup(x => x.GetAsync(booking.Id, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+        var unitOfWork = new Mock<IUnitOfWork>();
+        unitOfWork.SetupGet(x => x.Bookings).Returns(repository.Object);
+        var sender = new Mock<ISender>();
+        var handler = new CancelBookingCommandHandler(unitOfWork.Object, sender.Object);
+
+        Assert.ThrowsAsync<Bookings.Common.Exceptions.BusinessRuleException>(() =>
+            handler.Handle(new CancelBookingCommand(booking.Id, scenario == "blank-reason" ? "  " : "Cancelled"), CancellationToken.None));
+        sender.Verify(x => x.Send(It.IsAny<SetBookingStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        sender.Verify(x => x.Send(It.IsAny<RefundPaymentCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Test]
-    public async Task Handle_WhenReserved_ShouldCancelReleaseInventoryAndRefund()
+    public async Task Handle_WhenReserved_LeavesRefundToDurableCancellationEvent()
     {
         var booking = CreateReservedBooking();
         var repository = new Mock<IBookingRepository>();
@@ -44,18 +65,13 @@ public class CancelBookingCommandHandlerTests
             Times.Once);
         sender.Verify(
             x => x.Send(
-                It.Is<ReleaseInventoryCommand>(c => c.BookingId == booking.Id),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-        sender.Verify(
-            x => x.Send(
                 It.Is<RefundPaymentCommand>(c => c.BookingId == booking.Id),
                 It.IsAny<CancellationToken>()),
-            Times.Once);
+            Times.Never);
     }
 
     [Test]
-    public async Task Handle_WhenAwaitingPayment_ShouldCancelAndReleaseWithoutRefund()
+    public async Task Handle_WhenAwaitingPayment_ShouldCancelWithoutRefund()
     {
         var booking = CreateAwaitingPaymentBooking();
         var repository = new Mock<IBookingRepository>();
@@ -74,11 +90,6 @@ public class CancelBookingCommandHandlerTests
         sender.Verify(
             x => x.Send(
                 It.Is<SetBookingStatusCommand>(c => c.BookingId == booking.Id && c.Status == BookingStatus.Cancelled),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-        sender.Verify(
-            x => x.Send(
-                It.Is<ReleaseInventoryCommand>(c => c.BookingId == booking.Id),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         sender.Verify(

@@ -26,7 +26,7 @@ public class CreatePaymentCommandHandler : IRequestHandler<CreatePaymentCommand>
     public async Task Handle(CreatePaymentCommand r, CancellationToken ct)
     {
         var booking = await _uow.Bookings.GetAsync(r.BookingId, ct)
-            ?? throw new InvalidOperationException($"Booking {r.BookingId} not found");
+            ?? throw new BookingNotFoundException(r.BookingId);
 
         await _pay.CreateIntentAsync(booking.Id, booking.TotalPrice.Amount, ct);
     }

@@ -35,16 +35,22 @@ public static class DependencyInjection
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<InfrastructureAssemblyMarker>());
 
+        services.AddTransient<MediatR.IPipelineBehavior<BookingService.Application.Commands.CreateBookingCommand, MediatR.Unit>, BookingRateBehavior>();
+        services.AddTransient<MediatR.IPipelineBehavior<BookingService.Application.Commands.CreateBookingCommand, MediatR.Unit>, BookingCreationBehavior>();
+        services.AddTransient<MediatR.IPipelineBehavior<BookingService.Application.Commands.SetBookingStatusCommand, MediatR.Unit>, BookingTransitionBehavior>();
+
         var paymentServiceUrl = configuration["PaymentService:Url"] ?? "http://localhost:5002";
         services.AddHttpClient<PaymentGatewayHttp>(client =>
         {
             client.BaseAddress = new Uri(paymentServiceUrl);
+            if (configuration["BOOKING_SERVICE_KEY"] is { Length: > 0 } key) client.DefaultRequestHeaders.Add("X-Service-Key", key);
         });
 
         var roomServiceUrl = configuration["RoomService:Url"] ?? "http://localhost:8081";
         services.AddHttpClient<RoomServiceInventoryGateway>(client =>
         {
             client.BaseAddress = new Uri(roomServiceUrl);
+            if (configuration["BOOKING_SERVICE_KEY"] is { Length: > 0 } key) client.DefaultRequestHeaders.Add("X-Service-Key", key);
         });
 
         // Gateways — payment via REST (payment-service has no gRPC server), PMS simulated
@@ -58,6 +64,7 @@ public static class DependencyInjection
         // DbContext + репозиторий
         services.AddScoped<IBookingRepository, BookingRepository>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddHostedService<Jobs.InventoryRecoveryWorker>();
 
         services.AddDbContextFactory<BookingDbContext>(o => o
             .UseNpgsql(postgresConnection)

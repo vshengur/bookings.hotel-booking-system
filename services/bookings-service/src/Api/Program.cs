@@ -1,4 +1,9 @@
-﻿using BookingService.Application;
+using System;
+using System.Net.Http;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using BookingService.Application;
 using BookingService.Infrastructure;
 using BookingService.Infrastructure.Config;
 using BookingService.Infrastructure.Persistence;
@@ -41,7 +46,6 @@ builder.Services.AddProblemDetails(opt =>
 
         ctx.ProblemDetails.Extensions.TryAdd("requestId", ctx.HttpContext.TraceIdentifier);
         ctx.ProblemDetails.Extensions.TryAdd("tracrId", activity?.Id);
-        ctx.ProblemDetails.Status = (int)HttpStatusCode.BadRequest;
     };
 });
 
@@ -52,9 +56,8 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration);
 
-// SignalR
-builder.Services.AddSignalR();
-
+// Validate booking requests through auth-service
+builder.Services.AddHttpClient();
 // Controllers
 builder.Services.AddControllers()
     .AddJsonOptions(o =>
@@ -83,11 +86,33 @@ using (var scope = app.Services.CreateScope())
     ctx.Database.Migrate();
 }
 
+app.UseRouting();
+app.Use(async (context, next) =>
+{
+    if (context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>() != null)
+    {
+        var bearer = context.Request.Headers.Authorization.ToString();
+        if (!bearer.StartsWith("Bearer ", StringComparison.Ordinal)) { context.Response.StatusCode = 401; return; }
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://auth-service:8080/validate-token");
+        request.Headers.TryAddWithoutValidation("Authorization", bearer);
+        var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient();
+        using var response = await client.SendAsync(request, context.RequestAborted);
+        if (response.StatusCode != HttpStatusCode.OK) { context.Response.StatusCode = 401; return; }
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(context.RequestAborted));
+        var claims = json.RootElement.GetProperty("claims");
+        if (!Guid.TryParse(claims.GetProperty("sub").GetString(), out var guestId) || guestId == Guid.Empty)
+        { context.Response.StatusCode = 401; return; }
+        var identity = new ClaimsIdentity("auth-service");
+        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, guestId.ToString()));
+        identity.AddClaim(new Claim(ClaimTypes.Role, claims.GetProperty("role").GetString() ?? ""));
+        context.User = new ClaimsPrincipal(identity);
+    }
+    await next();
+});
 app.UseAuthorization();
 
 app.MapControllers();
 app.MapHangfireDashboard("/hangfire");
-app.MapHub<BookingService.Api.Hubs.BookingHub>("/hubs/booking");
 
 app.UseHealthChecks("/health", new HealthCheckOptions { ResponseWriter = UIResponseWriter.WriteHealthCheckUIResponse });
 

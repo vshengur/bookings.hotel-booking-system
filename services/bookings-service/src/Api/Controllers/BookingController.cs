@@ -42,14 +42,15 @@ namespace BookingService.Api.Controllers
             _mapper = mapper;
         }
 
+        private bool CanAccess(Guid owner) => User.IsInRole("admin") ||
+            (Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) && id == owner);
+
         [HttpPost]
         public async Task<IResult> Create([FromBody] CreateBookingRequest req)
         {
+            if (!CanAccess(req.GuestId)) return Results.StatusCode(403);
             var id = req.BookingId == Guid.Empty ? Guid.NewGuid() : req.BookingId;
-            var items = req.Items
-                .Select(i => new BookingLineItem(id, i.RoomId, i.Adults, i.Children, i.Nights,
-                    new Money(i.PricePerNight.Amount, i.PricePerNight.Currency)))
-                .ToList();
+            var items = req.Items?.Select(i => i is null ? null! : new CreateBookingItem(i.RoomId, i.Adults, i.Children, i.Nights, i.PricePerNight is null ? null! : new Money(i.PricePerNight.Amount, i.PricePerNight.Currency))).ToList()!;
 
             await _sender.Send(new CreateBookingCommand(
                 id, req.GuestId, req.CheckIn, req.CheckOut, items, req.PromoCode));
@@ -67,6 +68,7 @@ namespace BookingService.Api.Controllers
             if (guestId == Guid.Empty)
                 return BadRequest("guestId is required");
 
+            if (!CanAccess(guestId)) return StatusCode(403);
             var bookings = await _repo.GetByGuestAsync(guestId, page, pageSize);
             return Ok(bookings.Select(b => _mapper.Map<BookingDto>(b)));
         }
@@ -75,7 +77,7 @@ namespace BookingService.Api.Controllers
         public async Task<ActionResult<BookingDto>> Get(Guid id)
         {
             var booking = await _repo.GetAsync(id);
-            return booking is not null
+            return booking is not null && CanAccess(booking.GuestId)
                 ? Ok(_mapper.Map<BookingDto>(booking))
                 : NotFound();
         }
@@ -83,18 +85,11 @@ namespace BookingService.Api.Controllers
         [HttpPost("{id}/confirm")]
         public async Task<IActionResult> Confirm(Guid id)
         {
+            if (id == Guid.Empty) return BadRequest("Booking id required");
             var booking = await _repo.GetAsync(id);
+            if (!User.IsInRole("admin")) return StatusCode(403);
             if (booking is null)
                 return NotFound();
-
-            if (booking.Status != BookingStatus.Reserved)
-            {
-                return Conflict(new ProblemDetails
-                {
-                    Title = "Booking cannot be confirmed",
-                    Detail = $"Booking must be in '{BookingStatus.Reserved}' status before confirmation."
-                });
-            }
 
             await _sender.Send(new ConfirmBookingCommand(id));
             return NoContent();
@@ -103,18 +98,10 @@ namespace BookingService.Api.Controllers
         [HttpPost("{id}/cancel")]
         public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelBookingRequest? request)
         {
+            if (id == Guid.Empty) return BadRequest("Booking id required");
             var booking = await _repo.GetAsync(id);
-            if (booking is null)
+            if (booking is null || !CanAccess(booking.GuestId))
                 return NotFound();
-
-            if (booking.Status is BookingStatus.Cancelled or BookingStatus.Confirmed)
-            {
-                return Conflict(new ProblemDetails
-                {
-                    Title = "Booking cannot be cancelled",
-                    Detail = $"Booking in '{booking.Status}' status is already finalised."
-                });
-            }
 
             var reason = string.IsNullOrWhiteSpace(request?.Reason)
                 ? "Cancelled by user"

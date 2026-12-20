@@ -9,4 +9,5 @@ public interface IInventoryGateway
     Task CheckAvailabilityAsync(long roomId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct);
     Task ReserveAsync(Guid bookingId, long roomId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct);
     Task ReleaseAsync(Guid bookingId, long roomId, CancellationToken ct);
+    Task ConfirmAsync(Guid bookingId, long roomId, CancellationToken ct);
 }

@@ -4,4 +4,4 @@ using System;
 
 namespace BookingService.Application.Commands;
 
-public record ReserveInventoryCommand(Guid BookingId) : IRequest;
+public record ReserveInventoryCommand(Guid BookingId) : IRequest, IBookingCommand;

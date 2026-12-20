@@ -1,5 +1,7 @@
 using BookingService.Application.Handlers;
 using BookingService.Application.Profiles;
+using BookingService.Application.Validation;
+using BookingService.Application.Commands;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,7 +16,9 @@ public static class DependencyInjection
         // AutoMapper – собираем все профили из сборки Application
         services.AddAutoMapper(_ => { }, typeof(BookingProfile).Assembly);
 
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ApplicationAssemblyMarker>());
+        services.AddSingleton(TimeProvider.System);
+        services.AddTransient<IRequestValidator<CreateBookingCommand>, CreateBookingValidator>();
+        services.AddMediatR(cfg => { cfg.RegisterServicesFromAssemblyContaining<ApplicationAssemblyMarker>(); cfg.AddOpenBehavior(typeof(ValidationBehavior<,>)); });
 
         return services;
     }

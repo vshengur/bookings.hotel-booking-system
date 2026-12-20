@@ -18,7 +18,7 @@ public sealed class BookingLineItem : Entity
         PricePerNight = pricePerNight;
     }
 
-    private BookingLineItem() { }  // для ORM
+    private BookingLineItem() { PricePerNight = null!; }  // Materialized by EF Core.
 
     public Guid Id { get; private set; }
     public Guid BookingId { get; set; }

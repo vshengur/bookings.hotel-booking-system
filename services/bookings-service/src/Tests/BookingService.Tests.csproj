@@ -12,5 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Application\BookingService.Application.csproj" />
     <ProjectReference Include="..\Domain\BookingService.Domain.csproj" />
+    <ProjectReference Include="..\Infrastructure\BookingService.Infrastructure.csproj" />
+    <ProjectReference Include="..\Api\BookingService.Api.csproj" />
   </ItemGroup>
 </Project>

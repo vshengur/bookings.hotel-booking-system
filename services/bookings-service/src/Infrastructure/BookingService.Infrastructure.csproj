@@ -8,7 +8,9 @@
     <PackageReference Include="Hangfire.AspNetCore" Version="1.8.21" />
     <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.2" />
     <PackageReference Include="MassTransit.MongoDb" Version="8.5.2" />
+    <PackageReference Include="MongoDB.Driver" Version="3.11.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.8" />
     <PackageReference Include="MassTransit" Version="8.5.2" />
     <PackageReference Include="MassTransit.Hangfire" Version="8.5.2" />
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.2" />

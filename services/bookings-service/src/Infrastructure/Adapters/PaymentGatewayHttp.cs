@@ -31,7 +31,7 @@ public class PaymentGatewayHttp : IPaymentGateway
     public async Task CreateIntentAsync(Guid bookingId, decimal amount, CancellationToken ct)
     {
         var booking = await _repo.GetAsync(bookingId, ct)
-            ?? throw new InvalidOperationException($"Booking {bookingId} not found");
+            ?? throw new BookingNotFoundException(bookingId);
 
         var totalAmount = booking.TotalPrice.Amount;
         var currency = booking.TotalPrice.Currency;
@@ -62,6 +62,7 @@ public class PaymentGatewayHttp : IPaymentGateway
         {
             var err = await response.Content.ReadAsStringAsync(ct);
             _logger.LogWarning("Refund failed for booking {BookingId}: {Error}", bookingId, err);
+            throw new HttpRequestException($"Refund failed for booking {bookingId}: {err}", null, response.StatusCode);
         }
     }
 

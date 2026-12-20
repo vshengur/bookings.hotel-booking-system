@@ -4,7 +4,7 @@ WORKDIR /repo
 # Local NuGet packages (common/packages) must be available before restore
 COPY common/packages/ ./common/packages/
 COPY nuget.config ./nuget.config
-COPY proto/ ./proto/
+COPY contracts/proto/ ./contracts/proto/
 
 # Copy solution source
 COPY services/bookings-service/src/ ./services/bookings-service/src/

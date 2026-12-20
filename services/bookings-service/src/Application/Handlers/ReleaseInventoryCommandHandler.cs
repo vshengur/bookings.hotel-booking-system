@@ -27,7 +27,7 @@ public class ReleaseInventoryCommandHandler : IRequestHandler<ReleaseInventoryCo
     public async Task Handle(ReleaseInventoryCommand request, CancellationToken cancellationToken)
     {
         var booking = await _uow.Bookings.GetAsync(request.BookingId, cancellationToken)
-            ?? throw new InvalidOperationException($"Booking {request.BookingId} not found");
+            ?? throw new BookingNotFoundException(request.BookingId);
 
         foreach (var roomId in booking.Items.Select(i => i.RoomId).Distinct())
             await _inventoryGateway.ReleaseAsync(request.BookingId, roomId, cancellationToken);

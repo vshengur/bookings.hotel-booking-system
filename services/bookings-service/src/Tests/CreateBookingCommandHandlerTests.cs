@@ -9,6 +9,8 @@ using BookingService.Application.Interfaces;
 using BookingService.Domain.Aggregates.Booking;
 
 using MediatR;
+using BookingService.Application;
+using Microsoft.Extensions.DependencyInjection;
 
 using Moq;
 
@@ -33,11 +35,10 @@ public class CreateBookingCommandHandlerTests
 
         var publisher = new Mock<IPublisher>();
 
-        var handler = new CreateBookingCommandHandler(
-            inventoryGateway.Object,
-            unitOfWork.Object,
-            publisher.Object);
-        var requestHandler = (IRequestHandler<CreateBookingCommand>)handler;
+        using var provider = new ServiceCollection().AddLogging().AddApplication()
+            .AddSingleton(inventoryGateway.Object).AddSingleton(unitOfWork.Object).AddSingleton(publisher.Object)
+            .BuildServiceProvider();
+        var requestHandler = provider.GetRequiredService<ISender>();
 
         var bookingId = Guid.NewGuid();
         var command = new CreateBookingCommand(
@@ -46,14 +47,17 @@ public class CreateBookingCommandHandlerTests
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(1)),
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(3)),
             [
-                new BookingLineItem(bookingId, 101, 2, 0, 2, new Money(100m, "EUR"))
+                new CreateBookingItem(101, 2, 0, 2, new Money(100m, "EUR"))
             ],
             null);
 
-        await requestHandler.Handle(command, CancellationToken.None);
+        await requestHandler.Send(command, CancellationToken.None);
 
         inventoryGateway.Verify(
             x => x.CheckAvailabilityAsync(101, command.CheckIn, command.CheckOut, It.IsAny<CancellationToken>()),
+            Times.Once);
+        inventoryGateway.Verify(
+            x => x.ReserveAsync(bookingId, 101, command.CheckIn, command.CheckOut, It.IsAny<CancellationToken>()),
             Times.Once);
         repository.Verify(x => x.AddAsync(It.IsAny<Booking>(), It.IsAny<CancellationToken>()), Times.Once);
         unitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -78,11 +82,10 @@ public class CreateBookingCommandHandlerTests
 
         var publisher = new Mock<IPublisher>();
 
-        var handler = new CreateBookingCommandHandler(
-            inventoryGateway.Object,
-            unitOfWork.Object,
-            publisher.Object);
-        var requestHandler = (IRequestHandler<CreateBookingCommand>)handler;
+        using var provider = new ServiceCollection().AddLogging().AddApplication()
+            .AddSingleton(inventoryGateway.Object).AddSingleton(unitOfWork.Object).AddSingleton(publisher.Object)
+            .BuildServiceProvider();
+        var requestHandler = provider.GetRequiredService<ISender>();
 
         var bookingId = Guid.NewGuid();
         var command = new CreateBookingCommand(
@@ -91,12 +94,12 @@ public class CreateBookingCommandHandlerTests
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(1)),
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(3)),
             [
-                new BookingLineItem(bookingId, 101, 2, 0, 2, new Money(100m, "EUR"))
+                new CreateBookingItem(101, 2, 0, 2, new Money(100m, "EUR"))
             ],
             null);
 
         Assert.ThrowsAsync<BusinessRuleException>(async () =>
-            await requestHandler.Handle(command, CancellationToken.None));
+            await requestHandler.Send(command, CancellationToken.None));
 
         repository.Verify(x => x.AddAsync(It.IsAny<Booking>(), It.IsAny<CancellationToken>()), Times.Never);
         unitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
@@ -114,11 +117,10 @@ public class CreateBookingCommandHandlerTests
         unitOfWork.SetupGet(x => x.Bookings).Returns(repository.Object);
         var publisher = new Mock<IPublisher>();
 
-        var handler = new CreateBookingCommandHandler(
-            inventoryGateway.Object,
-            unitOfWork.Object,
-            publisher.Object);
-        var requestHandler = (IRequestHandler<CreateBookingCommand>)handler;
+        using var provider = new ServiceCollection().AddLogging().AddApplication()
+            .AddSingleton(inventoryGateway.Object).AddSingleton(unitOfWork.Object).AddSingleton(publisher.Object)
+            .BuildServiceProvider();
+        var requestHandler = provider.GetRequiredService<ISender>();
 
         var bookingId = Guid.NewGuid();
         var command = new CreateBookingCommand(
@@ -127,12 +129,12 @@ public class CreateBookingCommandHandlerTests
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-1)),
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(1)),
             [
-                new BookingLineItem(bookingId, 101, 2, 0, 2, new Money(100m, "EUR"))
+                new CreateBookingItem(101, 2, 0, 2, new Money(100m, "EUR"))
             ],
             null);
 
-        Assert.ThrowsAsync<BusinessRuleException>(async () =>
-            await requestHandler.Handle(command, CancellationToken.None));
+        Assert.ThrowsAsync<BookingService.Application.Validation.InputValidationException>(async () =>
+            await requestHandler.Send(command, CancellationToken.None));
 
         inventoryGateway.Verify(
             x => x.CheckAvailabilityAsync(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
@@ -148,11 +150,10 @@ public class CreateBookingCommandHandlerTests
         unitOfWork.SetupGet(x => x.Bookings).Returns(repository.Object);
         var publisher = new Mock<IPublisher>();
 
-        var handler = new CreateBookingCommandHandler(
-            inventoryGateway.Object,
-            unitOfWork.Object,
-            publisher.Object);
-        var requestHandler = (IRequestHandler<CreateBookingCommand>)handler;
+        using var provider = new ServiceCollection().AddLogging().AddApplication()
+            .AddSingleton(inventoryGateway.Object).AddSingleton(unitOfWork.Object).AddSingleton(publisher.Object)
+            .BuildServiceProvider();
+        var requestHandler = provider.GetRequiredService<ISender>();
 
         var command = new CreateBookingCommand(
             Guid.NewGuid(),
@@ -162,8 +163,8 @@ public class CreateBookingCommandHandlerTests
             [],
             null);
 
-        Assert.ThrowsAsync<BusinessRuleException>(async () =>
-            await requestHandler.Handle(command, CancellationToken.None));
+        Assert.ThrowsAsync<BookingService.Application.Validation.InputValidationException>(async () =>
+            await requestHandler.Send(command, CancellationToken.None));
 
         inventoryGateway.Verify(
             x => x.CheckAvailabilityAsync(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
@@ -179,11 +180,10 @@ public class CreateBookingCommandHandlerTests
         unitOfWork.SetupGet(x => x.Bookings).Returns(repository.Object);
         var publisher = new Mock<IPublisher>();
 
-        var handler = new CreateBookingCommandHandler(
-            inventoryGateway.Object,
-            unitOfWork.Object,
-            publisher.Object);
-        var requestHandler = (IRequestHandler<CreateBookingCommand>)handler;
+        using var provider = new ServiceCollection().AddLogging().AddApplication()
+            .AddSingleton(inventoryGateway.Object).AddSingleton(unitOfWork.Object).AddSingleton(publisher.Object)
+            .BuildServiceProvider();
+        var requestHandler = provider.GetRequiredService<ISender>();
 
         var bookingId = Guid.NewGuid();
         var command = new CreateBookingCommand(
@@ -192,12 +192,12 @@ public class CreateBookingCommandHandlerTests
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(1)),
             DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(3)),
             [
-                new BookingLineItem(bookingId, 101, 2, 0, 2, new Money(0m, "EUR"))
+                new CreateBookingItem(101, 2, 0, 2, new Money(0m, "EUR"))
             ],
             null);
 
-        Assert.ThrowsAsync<BusinessRuleException>(async () =>
-            await requestHandler.Handle(command, CancellationToken.None));
+        Assert.ThrowsAsync<BookingService.Application.Validation.InputValidationException>(async () =>
+            await requestHandler.Send(command, CancellationToken.None));
 
         inventoryGateway.Verify(
             x => x.CheckAvailabilityAsync(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),

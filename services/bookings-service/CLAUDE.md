@@ -31,7 +31,7 @@ guards regressions there but manual testing).
 - Calls room-service over REST: `contracts/openapi/room-service.yaml`.
 - Calls payment-service: synchronously via `IPaymentGateway` (HTTP, not proto) for intent
   creation, and consumes `PaymentStatusChanged` (`PaymentService.Application.Messages:*`)
-  asynchronously for the result. See `contracts/proto/payment.proto` for the parts of
+  asynchronously for the result. See `contracts/proto/payment/v1/payment.proto` for the parts of
   payment-service that ARE gRPC (not the intent-creation path).
 
 ## Known local gaps
