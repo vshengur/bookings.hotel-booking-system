@@ -11,6 +11,19 @@ foreach ($file in Get-ChildItem $PSScriptRoot -Filter '*.ps1') {
 helm lint $chart
 $render = @('template','hotel-booking',$chart,'--namespace','hotel-booking-local','--set-string','imageTag=baseline')
 $base = (helm @render) -join "`n"
+foreach ($days in 0,1,90,3650) {
+    $manifest = if ($days -eq 0) { $base } else { (helm @render --set-string "notificationRetentionDays=$days") -join "`n" }
+    $consumer = @($manifest -split '(?m)^---\s*\n' | Where-Object { $_ -match 'Retention__Days' })
+    if ($consumer.Count -ne 1 -or $consumer[0] -notmatch '(?m)^  name: notification-service$' -or
+        !$consumer[0].Contains('name: Retention__Days, value: "' + $days + '"')) {
+        throw "Unexpected retention setting ($days)."
+    }
+}
+foreach ($bad in '-1','01','3651','1.5','true','') {
+    try { helm @render --set-string "notificationRetentionDays=$bad" 2>&1 | Out-Null }
+    catch [System.Management.Automation.NativeCommandExitException] { continue }
+    throw "Invalid retention accepted ($bad)."
+}
 foreach ($minutes in 1,15,1440) {
     $manifest = if ($minutes -eq 15) { $base } else { (helm @render --set-string "bookingHoldMinutes=$minutes") -join "`n" }
     $consumer = @($manifest -split '(?m)^---\s*\n' | Where-Object { $_ -match 'Booking__HoldMinutes' })

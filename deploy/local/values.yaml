@@ -1,6 +1,8 @@
 imageTag: local
 # Applied when a new booking is created (1–1440 minutes).
 bookingHoldMinutes: 15
+# Retain notices and completed mail jobs for this many days (0 disables cleanup).
+notificationRetentionDays: 0
 # Optional overrides for individual services in a single-node cluster.
 imageTags: {}
 # Disable only when staging the older notification release before guest-service exists.

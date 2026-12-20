@@ -1,6 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding(DefaultParameterSetName='Build')]
 param(
+    [Parameter(Mandatory, ParameterSetName='Retention')][ValidatePattern('^(0|[1-9][0-9]{0,3})$')][string]$RetentionDays,
     [Parameter(Mandatory, ParameterSetName='Hold')][ValidateRange(1,1440)][int]$HoldMinutes,
     [Parameter(Mandatory, ParameterSetName='Check')][switch]$CheckOnly,
     [Parameter(ParameterSetName='Build')]
@@ -10,7 +11,7 @@ param(
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$InboxTag,
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$GuestTag,
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$ProfileTag,
-    [Parameter(Mandatory, ParameterSetName='Chart')][ValidatePattern('^([0-9a-f]{40}|0\.[4567]\.0)$')][string]$ChartRevision,
+    [Parameter(Mandatory, ParameterSetName='Chart')][ValidatePattern('^([0-9a-f]{40}|0\.[45678]\.0)$')][string]$ChartRevision,
     [Parameter(ParameterSetName='Prepared')]
     [Parameter(ParameterSetName='Build')][string[]]$Services = @(),
     [Parameter(Mandatory, ParameterSetName='Prepared')][switch]$UseExisting,
@@ -30,12 +31,13 @@ $workload = @('--context', $profileName, '-n', $namespace)
 $rollback = $PSCmdlet.ParameterSetName -eq 'Rollback'
 $gitRepo = 'https://github.com/vshengur/bookings.hotel-booking-system.git'
 $helmRepos = @{
+    '0.8.0' = 'http://booking-chart-0-8-0.argocd.svc.cluster.local'
     '0.4.0' = 'http://booking-chart-0-4-0.argocd.svc.cluster.local'
     '0.5.0' = 'http://booking-chart-0-5-0.argocd.svc.cluster.local'
     '0.7.0' = 'http://booking-chart-0-7-0.argocd.svc.cluster.local'
     '0.6.0' = 'http://booking-chart-0-6-0.argocd.svc.cluster.local'
 }
-$privateCharts = @('0.5.0','0.6.0','0.7.0')
+$privateCharts = @('0.5.0','0.6.0','0.7.0','0.8.0')
 
 function Test-ReleaseSource($Source) {
     if ($Source.helm.releaseName -cne $profileName -or
@@ -73,9 +75,18 @@ function Get-ImageIds($Source) {
     $apps = @(Get-ReleaseApps $Source)
     $tags = @{}
     $hasPeriod = $false
+    $hasRetention = $false
     foreach ($param in $Source.helm.parameters) {
+        if ($param.name -ceq 'notificationRetentionDays') {
+            if ($hasRetention -or $Source.targetRevision -ne '0.8.0' -or
+                $param.value -notmatch '^(0|[1-9][0-9]{0,3})$' -or [int]$param.value -gt 3650) {
+                throw 'Invalid or duplicate notificationRetentionDays for this chart.'
+            }
+            $hasRetention = $true
+            continue
+        }
         if ($param.name -ceq 'bookingHoldMinutes') {
-            if ($hasPeriod -or $Source.targetRevision -ne '0.7.0' -or
+            if ($hasPeriod -or $Source.targetRevision -notin '0.7.0','0.8.0' -or
                 $param.value -notmatch '^[1-9][0-9]{0,3}$' -or [int]$param.value -gt 1440) {
                 throw 'Invalid or duplicate bookingHoldMinutes for this chart.'
             }
@@ -256,8 +267,16 @@ if ($rollback) {
     $originalImages = Get-ImageIds $source
     Test-ReleaseState $originalImages
     if ($CheckOnly) { return }
-    if ($HoldMinutes) {
-        if ($source.targetRevision -ne '0.7.0') { throw 'Upgrade to chart 0.7.0 before setting the hold period.' }
+    if ($PSCmdlet.ParameterSetName -eq 'Retention') {
+        if ($source.targetRevision -ne '0.8.0' -or [int]$RetentionDays -gt 3650) {
+            throw 'Retention requires chart 0.8.0 and a value between 0 and 3650.'
+        }
+        $target.helm.parameters = @($source.helm.parameters | Where-Object name -ne 'notificationRetentionDays')
+        if ($RetentionDays -ne '0') {
+            $target.helm.parameters += [pscustomobject]@{name='notificationRetentionDays'; value=$RetentionDays; forceString=$true}
+        }
+    } elseif ($HoldMinutes) {
+        if ($source.targetRevision -notin '0.7.0','0.8.0') { throw 'Upgrade to chart 0.7.0 or later before setting the hold period.' }
         $target.helm.parameters = @($source.helm.parameters | Where-Object name -ne 'bookingHoldMinutes')
         if ($HoldMinutes -ne 15) {
             $target.helm.parameters += [pscustomobject]@{name='bookingHoldMinutes'; value="$HoldMinutes"; forceString=$true}
@@ -303,7 +322,7 @@ if ($rollback) {
             $target.helm.parameters = @($source.helm.parameters | Where-Object name -notin $overrides.name) + $overrides
         } else {
             $target.helm.parameters = @([pscustomobject]@{name='imageTag'; value=$Tag; forceString=$true}) +
-                @($source.helm.parameters | Where-Object name -eq 'bookingHoldMinutes')
+                @($source.helm.parameters | Where-Object name -in 'bookingHoldMinutes','notificationRetentionDays')
         }
         if (!$UseExisting) {
             if ($Tag -ceq 'local') { throw 'Use an immutable release tag.' }

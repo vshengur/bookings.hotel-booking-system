@@ -169,6 +169,7 @@ services:
       RabbitMq__Username: guest
       RabbitMq__Password: guest
       Mailpit__Enabled: "true"
+      Retention__Days: "${NOTIFICATION_RETENTION_DAYS-0}"
     networks: [booking-net]
 
   bookings-db:
