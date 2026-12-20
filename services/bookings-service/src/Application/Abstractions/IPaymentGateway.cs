@@ -10,6 +10,7 @@ namespace BookingService.Application.Abstractions;
 
 public interface IGuestSpending
 {
+    Task<IReadOnlyList<ExportPayment>?> GetPaymentsAsync(Guid[] bookingIds, CancellationToken ct);
     Task<IReadOnlyList<CurrencyTotal>?> GetSpentAsync(Guid[] bookingIds, CancellationToken ct);
 }
 

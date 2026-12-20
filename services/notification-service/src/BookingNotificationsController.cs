@@ -33,6 +33,17 @@ public sealed class BookingNotificationsController(BookingInbox inbox) : Control
         return NoContent();
     }
 
+    [HttpGet("/internal/guests/me/notifications")]
+    public async Task<IActionResult> Export(CancellationToken ct)
+    {
+        if (!TryOwner(out var owner)) return Unauthorized();
+        return Ok(new {
+            Owner = owner,
+            EmailEnabled = await inbox.EmailEnabledAsync(owner, ct),
+            Notifications = await inbox.ExportAsync(owner, ct)
+        });
+    }
+
     [HttpGet("/api/notifications/history")]
     [HttpGet]
     public async Task<IActionResult> Recent(CancellationToken ct)

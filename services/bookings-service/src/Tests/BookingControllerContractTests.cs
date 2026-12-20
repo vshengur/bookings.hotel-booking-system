@@ -122,5 +122,28 @@ public class BookingControllerContractTests
         guests.Verify(x => x.LookupAsync(booking.GuestId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Test]
+    public async Task ExportUsesOnlyTheSignedInSubjectEvenForAnAdministrator()
+    {
+        var booking = NewBooking();
+        var repo = new Mock<IBookingRepository>(MockBehavior.Strict);
+        var payments = new Mock<IGuestSpending>(MockBehavior.Strict);
+        var api = new BookingController(repo.Object, Mock.Of<ISender>(), Mock.Of<IMapper>(),
+            Mock.Of<IGuestDirectory>(), payments.Object);
+        api.ControllerContext.HttpContext = new DefaultHttpContext();
+        Assert.That(await api.Export(), Is.InstanceOf<UnauthorizedResult>());
+        api.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] {
+            new Claim(ClaimTypes.Role, "admin"),
+            new Claim(ClaimTypes.NameIdentifier, booking.GuestId.ToString()) }, "test"));
+        api.HttpContext.Request.QueryString = new QueryString("?guestId=" + Guid.NewGuid());
+        repo.Setup(r => r.GetByGuestAsync(booking.GuestId, 1, int.MaxValue, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { booking });
+        payments.SetupSequence(p => p.GetPaymentsAsync(
+            It.Is<Guid[]>(ids => ids.Length == 1 && ids[0] == booking.Id), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ExportPayment>()).ReturnsAsync((System.Collections.Generic.IReadOnlyList<ExportPayment>)null);
+        Assert.That(await api.Export(), Is.InstanceOf<OkObjectResult>());
+        Assert.That(((StatusCodeResult)await api.Export()).StatusCode, Is.EqualTo(503));
+    }
+
     private static Booking NewBooking() => Booking.Create(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 2));
 }

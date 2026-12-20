@@ -141,9 +141,18 @@ public class WebhookTests
                 Amount = 1234, Currency = index == 3 ? "USD" : "EUR", Status = status });
         await db.SaveChangesAsync();
 
+        const string export = "/internal/payments/export";
+        Assert.That((await client.PostAsJsonAsync(export, ids)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         const string route = "/internal/payments/totals";
         Assert.That((await client.PostAsJsonAsync(route, ids)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         client.DefaultRequestHeaders.Add("X-Service-Key", "integration-only");
+        using var data = await client.PostAsJsonAsync(export, ids.Take(4));
+        data.EnsureSuccessStatusCode();
+        Assert.That(data.Headers.CacheControl?.NoStore, Is.True);
+        var rows = await data.Content.ReadFromJsonAsync<System.Text.Json.JsonElement[]>();
+        Assert.That(rows!.Select(r => r.GetProperty("bookingId").GetGuid()), Is.EquivalentTo(ids.Take(4)));
+        Assert.That(rows!.All(r => r.GetProperty("amountMinor").GetInt64() == 1234 && !r.TryGetProperty("providerRef", out _)), Is.True);
+        Assert.That((await client.PostAsJsonAsync(export, new Guid[501])).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That((await client.PostAsJsonAsync(route, new Guid[501])).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         using var response = await client.PostAsJsonAsync(route, new[] { ids[0], ids[1], ids[2], ids[3], ids[0] });
         response.EnsureSuccessStatusCode();

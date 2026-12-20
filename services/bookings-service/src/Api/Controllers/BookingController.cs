@@ -82,6 +82,33 @@ namespace BookingService.Api.Controllers
             return Ok(bookings.Select(b => _mapper.Map<BookingDto>(b)));
         }
 
+        [HttpGet("/internal/guests/me/bookings")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> Export()
+        {
+            if (!Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var owner)
+                || owner == Guid.Empty) return Unauthorized();
+
+            var ct = HttpContext.RequestAborted;
+            var bookings = await _repo.GetByGuestAsync(owner, 1, int.MaxValue, ct);
+            if (bookings.Any(b => b.GuestId != owner)) return StatusCode(503);
+            var payments = await _spending.GetPaymentsAsync(bookings.Select(b => b.Id).ToArray(), ct);
+            if (payments == null) return StatusCode(503);
+
+            return Ok(new {
+                Owner = owner,
+                Bookings = bookings.Select(b => new {
+                    b.Id, b.CheckInDate, b.CheckOutDate, b.Status, b.CreatedAtUtc, b.HoldMinutes,
+                    b.ConfirmedAtUtc, b.CancelledAtUtc,
+                    Items = b.Items.Select(i => new {
+                        i.RoomId, i.Adults, i.Children, i.Nights,
+                        NightlyAmount = i.PricePerNight.Amount, i.PricePerNight.Currency
+                    })
+                }),
+                Payments = payments
+            });
+        }
+
         [HttpGet("/api/bookings/history")]
         public async Task<ActionResult<BookingHistoryDto>> History(
             [FromQuery] Guid guestId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)

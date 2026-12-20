@@ -77,6 +77,27 @@ public sealed class NotificationHttpTests
     }
 
     [Test]
+    public async Task ExportContainsAllPersonalEventsAndPreferencesOnly()
+    {
+        using var a = Client("owner");
+        using var b = Client("other");
+        var inbox = server.Services.GetRequiredService<BookingInbox>();
+        await inbox.SetEmailAsync(owner, false, default);
+        for (var i = 0; i < 33; i++)
+            await inbox.RecordAsync(new BookingStatusChangedV1(Guid.NewGuid(), Guid.NewGuid(), owner,
+                i == 0 ? "Created" : "Confirmed", new DateOnly(2031, 2, 1), new DateOnly(2031, 2, 3),
+                DateTime.UtcNow), default);
+        const string path = "/internal/guests/me/notifications";
+        var own = await a.GetFromJsonAsync<JsonElement>(path);
+        Assert.That(own.GetProperty("owner").GetGuid(), Is.EqualTo(owner));
+        Assert.That(own.GetProperty("emailEnabled").GetBoolean(), Is.False);
+        Assert.That(own.GetProperty("notifications").GetArrayLength(), Is.EqualTo(33));
+        Assert.That(await inbox.RecentAsync(owner, default), Has.Count.EqualTo(30));
+        var other = await b.GetFromJsonAsync<JsonElement>($"{path}?guestId={owner}");
+        Assert.That(other.GetProperty("notifications").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
     public async Task CommittedNotificationIsSentOnlyToOwnerSocket()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));

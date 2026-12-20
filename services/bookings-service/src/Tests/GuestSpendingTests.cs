@@ -42,6 +42,17 @@ public class GuestSpendingTests
         else Assert.That(result!.Single(), Is.EqualTo(new CurrencyTotal("EUR", 2.50m)));
     }
 
+    [Test]
+    public async Task ExportRejectsAnUnrelatedPayment()
+    {
+        using var client = new HttpClient(new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = JsonContent.Create(new[] { new ExportPayment(Guid.NewGuid(), 100, "EUR", "created", DateTime.UtcNow) })
+        }))) { BaseAddress = new Uri("http://payment-service") };
+        var gateway = new PaymentGatewayHttp(client, Mock.Of<IBookingRepository>(),
+            NullLogger<PaymentGatewayHttp>.Instance);
+        Assert.That(await gateway.GetPaymentsAsync([Guid.NewGuid()], default), Is.Null);
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => send(request);

@@ -53,14 +53,21 @@ public sealed class BookingInbox(NpgsqlDataSource db)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task<List<BookingNotice>> RecentAsync(Guid guestId, CancellationToken ct)
+    public Task<List<BookingNotice>> RecentAsync(Guid guestId, CancellationToken ct) =>
+        ReadAsync(guestId, false, ct);
+
+    public Task<List<BookingNotice>> ExportAsync(Guid guestId, CancellationToken ct) =>
+        ReadAsync(guestId, true, ct);
+
+    private async Task<List<BookingNotice>> ReadAsync(Guid guestId, bool export, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""
             SELECT id, booking_id, status, check_in, check_out, created_at, read_at
-            FROM booking_notifications WHERE guest_id = $1 AND status NOT IN ('Created','Reserved')
-            ORDER BY created_at DESC, id DESC LIMIT 30
+            FROM booking_notifications WHERE guest_id = $1 AND ($2 OR status NOT IN ('Created','Reserved'))
+            ORDER BY created_at DESC, id DESC LIMIT CASE WHEN $2 THEN NULL ELSE 30 END
             """);
         cmd.Parameters.AddWithValue(guestId);
+        cmd.Parameters.AddWithValue(export);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         var result = new List<BookingNotice>();
         while (await rows.ReadAsync(ct))

@@ -34,26 +34,39 @@ public class PaymentGatewayHttp : IPaymentGateway, IGuestSpending
 
     public async Task<IReadOnlyList<CurrencyTotal>?> GetSpentAsync(Guid[] bookingIds, CancellationToken ct)
     {
+        var totals = await ReadBatchesAsync<CurrencyTotal>("/internal/payments/totals", bookingIds, ct);
+        return totals?.GroupBy(t => t.Currency).OrderBy(g => g.Key)
+            .Select(g => new CurrencyTotal(g.Key, g.Sum(t => t.Amount))).ToArray();
+    }
+
+    public async Task<IReadOnlyList<ExportPayment>?> GetPaymentsAsync(Guid[] bookingIds, CancellationToken ct)
+    {
+        var payments = await ReadBatchesAsync<ExportPayment>("/internal/payments/export", bookingIds, ct);
+        var owned = bookingIds.ToHashSet();
+        return payments != null && payments.All(p => p != null && owned.Remove(p.BookingId)) ? payments : null;
+    }
+
+    private async Task<List<T>?> ReadBatchesAsync<T>(string path, Guid[] bookingIds, CancellationToken ct)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
-            var totals = new List<CurrencyTotal>();
+            var result = new List<T>();
             foreach (var batch in bookingIds.Chunk(500))
             {
-                using var response = await _http.PostAsJsonAsync("/internal/payments/totals", batch, deadline.Token);
+                using var response = await _http.PostAsJsonAsync(path, batch, deadline.Token);
                 response.EnsureSuccessStatusCode();
-                var values = await response.Content.ReadFromJsonAsync<CurrencyTotal[]>(cancellationToken: deadline.Token);
+                var values = await response.Content.ReadFromJsonAsync<T[]>(cancellationToken: deadline.Token);
                 if (values == null) return null;
-                totals.AddRange(values);
+                result.AddRange(values);
             }
-            return totals.GroupBy(t => t.Currency).OrderBy(g => g.Key)
-                .Select(g => new CurrencyTotal(g.Key, g.Sum(t => t.Amount))).ToArray();
+            return result;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or OperationCanceledException or JsonException)
         {
-            _logger.LogWarning("Payment totals unavailable ({Failure})", ex.GetType().Name);
+            _logger.LogWarning("Payment data unavailable ({Failure})", ex.GetType().Name);
             return null;
         }
     }

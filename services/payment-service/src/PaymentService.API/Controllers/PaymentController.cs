@@ -64,6 +64,20 @@ public class PaymentController : ControllerBase
     }
 
     // Booking resolves the owner and supplies only IDs from that guest's history.
+    [HttpPost("/internal/payments/export")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Export([FromBody] Guid[] bookingIds, CancellationToken ct)
+    {
+        if (!FromBookingService()) return StatusCode(403);
+        if (bookingIds.Length is < 1 or > 500 || bookingIds.Contains(Guid.Empty)) return BadRequest();
+
+        return Ok(await _db.PaymentIntents.AsNoTracking()
+            .Where(p => bookingIds.Contains(p.BookingId))
+            .OrderBy(p => p.BookingId)
+            .Select(p => new { p.BookingId, AmountMinor = p.Amount, p.Currency, p.Status, p.CreatedAt })
+            .ToListAsync(ct));
+    }
+
     [HttpPost("/internal/payments/totals")]
     public async Task<IActionResult> Totals([FromBody] Guid[] bookingIds, CancellationToken ct)
     {
