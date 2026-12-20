@@ -4,6 +4,7 @@ const GUEST_KEY = 'guest_id';
 export interface UserInfo {
   sub: string;
   expiresAt: number;
+  role?: string;
   email?: string;
   name?: string;
   picture?: string;
@@ -29,6 +30,7 @@ export function getUserInfo(): UserInfo | null {
     return {
       sub:     (payload.sub     as string) ?? '',
       expiresAt: payload.exp * 1000,
+      role: typeof payload.role === 'string' ? payload.role : undefined,
       email:   (payload.email   as string) ?? undefined,
       name:    (payload.name    as string) ?? (payload.email as string | undefined)?.split('@')[0] ?? undefined,
       picture: (payload.picture as string) ?? undefined,

@@ -1,6 +1,7 @@
 import { useAuth } from '../useAuth';
 import { useProfile } from '../useProfile';
 import GuestEditor from '../components/GuestEditor';
+import DeleteAccount from '../components/DeleteAccount';
 import GuestDownload from '../components/GuestDownload';
 import BookingHistory from '../components/BookingHistory';
 
@@ -30,6 +31,7 @@ export default function ProfilePage() {
       {user && <GuestDownload key={user.sub} owner={user.sub} />}
       <h2>My bookings</h2>
       <BookingHistory />
+      {user && (user.role === '' || user.role === 'guest') && <DeleteAccount key={user.sub} owner={user.sub} />}
     </div>
   );
 }

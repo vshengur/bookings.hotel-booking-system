@@ -217,6 +217,21 @@ body:has(.lightbox-overlay[open]) { overflow: hidden; }
 .guest-grid :is(input, select):focus-visible { outline-color: var(--sea); }
 
 /* Motion never delays input or navigation. */
+.account-closure { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1rem; }
+.account-closure .delete-link { color: #963a32; background: transparent; padding: .7rem 0; }
+.account-closure .delete-link:hover:not(:disabled) { text-decoration: underline; background: transparent; color: #75251e; }
+.account-closure dialog { width: min(29rem, 90vw); max-height: 90dvh; border: 0; border-radius: 18px; padding: clamp(1rem, 4vw, 2rem); color: var(--ink); margin: auto; }
+.account-closure dialog::backdrop { background: #0b2826a6; }
+.account-closure dialog h2 { margin: 0 0 1rem; }
+.account-closure dialog p { margin: .85rem 0; color: var(--muted); line-height: 1.5; }
+.account-closure dialog [role=alert] { color: #963a32; }
+.account-closure input { width: 100%; margin: .45rem 0; padding: .8rem; border: 1px solid #879b95; border-radius: .55rem; font-size: 1rem; }
+.closure-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.closure-actions button { padding: .8rem 1rem; min-height: 44px; }
+.closure-actions .delete-confirm { background: #a03730; color: white; }
+.closure-actions .delete-confirm:hover:not(:disabled) { background: #75251e; }
+.closed-message { background: var(--mint); color: var(--dark); padding: 1rem; border-radius: .9rem; margin: 0 0 1rem; }
+
 @keyframes fade-up {
   from { opacity: .72; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }

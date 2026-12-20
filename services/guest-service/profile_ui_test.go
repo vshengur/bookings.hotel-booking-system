@@ -64,11 +64,34 @@ func TestProfilePreview(t *testing.T) {
 		t.Fatal("Build the same-origin frontend first")
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /api/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		account, ok := accounts[r.Header.Get("Authorization")]
+		var body struct{ Confirm string }
+		if !ok || json.NewDecoder(r.Body).Decode(&body) != nil || body.Confirm != "DELETE" {
+			w.WriteHeader(400)
+			return
+		}
+		if account.Name == "Ada Example" {
+			w.WriteHeader(409)
+			w.Write([]byte(`{"code":"active_booking"}`))
+			return
+		}
+		if err := profiles.erase(r.Context(), uuid.MustParse(account.Subject)); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /api/bookings/history", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"bookings":[],"page":1,"pageSize":20,"summary":{"totalBookings":0,"confirmedBookings":0,"pastStays":0,"confirmedTotals":[],"totalSpent":[]}}`))
+	})
 	mux.Handle("/api/guests", a.router())
 	mux.Handle("/api/guests/", a.router())
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("[]")) })
 	mux.HandleFunc("/profile", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
 	mux.Handle("/assets/", http.FileServer(http.Dir(root)))
+	mux.Handle("/mark.svg", http.FileServer(http.Dir(root)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		token, ok := tokens[r.URL.Path]
 		if !ok {

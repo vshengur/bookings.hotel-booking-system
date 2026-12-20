@@ -60,6 +60,25 @@ export async function guestProfile(owner: string, method: 'GET' | 'POST' | 'PUT'
   return result;
 }
 
+export async function deleteAccount(owner: string, confirmation: string) {
+  const token = getToken();
+  if (!token || confirmation !== 'DELETE' || getUserInfo()?.sub !== owner || token !== getToken()) {
+    return 'session';
+  }
+  const response = await fetch(`${BASE}/api/auth/me`, {
+    method: 'DELETE', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(22000),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: confirmation }),
+  });
+  if (response.status === 204) return 'deleted';
+  if (response.status === 401) return 'session';
+  if (response.status === 409) {
+    const { code } = await response.json();
+    if (code === 'active_booking' || code === 'unsettled_payment') return code as string;
+  }
+  return 'unavailable';
+}
+
 interface GuestArchive {
   version: number;
   account: { id: string };

@@ -4,7 +4,7 @@ import FeaturedHotels from '../components/FeaturedHotels';
 import PropertyImage from '../components/PropertyImage';
 import { useNightlyRate } from '../useNightlyRate';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { getHotels, getMyBookings, searchAllRooms } from '../api/gateway';
 import { useSearch } from '../useSearch';
 import { getGuestId, isAuthenticated } from '../auth';
@@ -42,6 +42,7 @@ function groupByHotel(rooms: Room[]): Room[][] {
   }, new Map<number, Room[]>()).values());
 }
 export default function SearchPage() {
+  const { state } = useLocation();
   const pricing = useNightlyRate();
   function formatPrice(room: Room) {
     if (pricing.error) return 'Price unavailable';
@@ -120,6 +121,7 @@ export default function SearchPage() {
   </nav>;
 
   return <div className="page search-page">
+    {state?.accountDeleted && !isAuthenticated() && <p role="status" className="closed-message">Your hotel account has been deleted. You are signed out.</p>}
     <section className="coast" aria-labelledby="search-title">
       <div className="coast-copy">
         <span className="overline">Hotels &amp; holiday homes</span>
