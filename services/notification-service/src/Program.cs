@@ -66,6 +66,8 @@ app.Use(async (ctx, next) =>
 
     using var request = new HttpRequestMessage(HttpMethod.Get, "http://auth-service:8080/validate-token");
     request.Headers.TryAddWithoutValidation("Authorization", bearer);
+    if (HttpMethods.IsDelete(ctx.Request.Method) && ctx.Request.Path == "/internal/guests/me")
+        request.Headers.Add("X-Erasure-Scope", "notification");
     var client = ctx.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("auth");
     using var response = await client.SendAsync(request, ctx.RequestAborted);
     if (response.StatusCode != HttpStatusCode.OK) { ctx.Response.StatusCode = 401; return; }

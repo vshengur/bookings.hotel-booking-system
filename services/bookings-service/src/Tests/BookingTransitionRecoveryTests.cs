@@ -131,6 +131,7 @@ public class BookingTransitionRecoveryTests
         var spending = new Mock<IGuestSpending>(MockBehavior.Strict);
         var erasure = new GuestErasure(db, spending.Object);
         Task<ClosureResult> Close() => erasure.CloseAsync(owner, today, default);
+        Assert.That(await erasure.IsClosedAsync(owner, default), Is.False);
         Assert.That(await Close(), Is.EqualTo(ClosureResult.ActiveBooking));
         stay.MarkReserved();
         stay.MarkConfirmed();
@@ -153,7 +154,10 @@ public class BookingTransitionRecoveryTests
         Assert.That(await Close(), Is.EqualTo(ClosureResult.UnsettledPayment));
         Assert.That(await Close(), Is.EqualTo(ClosureResult.UnsettledPayment));
         Assert.That(await db.Bookings.CountAsync(b => b.GuestId == owner), Is.EqualTo(2));
+        Assert.That(await erasure.IsClosedAsync(owner, default), Is.False);
         Assert.That(await Close(), Is.EqualTo(ClosureResult.Complete));
+        Assert.That(await erasure.IsClosedAsync(owner, default), Is.True);
+        Assert.That(await erasure.IsClosedAsync(stranger, default), Is.False);
         Assert.That(await Close(), Is.EqualTo(ClosureResult.Complete));
         var owners = await db.Bookings.Where(b => b.Id == stay.Id || b.Id == cancelled.Id)
             .Select(b => b.GuestId).Distinct().ToArrayAsync();

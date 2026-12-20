@@ -97,6 +97,8 @@ app.Use(async (context, next) =>
         if (!bearer.StartsWith("Bearer ", StringComparison.Ordinal)) { context.Response.StatusCode = 401; return; }
         using var request = new HttpRequestMessage(HttpMethod.Get, "http://auth-service:8080/validate-token");
         request.Headers.TryAddWithoutValidation("Authorization", bearer);
+        if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path == "/internal/guests/me/closure")
+            request.Headers.Add("X-Erasure-Scope", "closure");
         var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient();
         using var response = await client.SendAsync(request, context.RequestAborted);
         if (response.StatusCode != HttpStatusCode.OK) { context.Response.StatusCode = 401; return; }

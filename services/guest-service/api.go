@@ -49,6 +49,9 @@ func (a *api) authenticate(c *gin.Context) {
 		return
 	}
 	req.Header.Set("Authorization", bearer)
+	if c.Request.Method == http.MethodDelete && c.FullPath() == "/internal/guests/me" {
+		req.Header.Set("X-Erasure-Scope", "profile")
+	}
 	resp, err := a.client.Do(req)
 	if err != nil {
 		c.AbortWithStatus(503)

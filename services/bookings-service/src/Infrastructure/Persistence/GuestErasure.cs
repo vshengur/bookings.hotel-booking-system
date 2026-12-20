@@ -12,6 +12,16 @@ public enum ClosureResult { Complete, ActiveBooking, UnsettledPayment, Unavailab
 
 public sealed class GuestErasure(BookingDbContext db, IGuestSpending spending)
 {
+    // A lost DELETE response must never trigger a fresh closure after check-out.
+    // Wait for an in-flight closure before reading the committed marker.
+    public async Task<bool> IsClosedAsync(Guid owner, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var open = await LockForCreationAsync(db, owner, ct);
+        await tx.CommitAsync(ct);
+        return !open;
+    }
+
     // Shared locks permit independent creates. Closure waits for their final commits
     // and keeps late requests (including administrator requests) from reopening the account.
     internal static async Task<bool> LockForCreationAsync(BookingDbContext db, Guid owner, CancellationToken ct)
