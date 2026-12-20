@@ -1,9 +1,12 @@
+{{- if or (not (regexMatch "^[1-9][0-9]{0,3}$" (toString .Values.bookingHoldMinutes))) (gt (int .Values.bookingHoldMinutes) 1440) }}
+{{- fail "Invalid bookingHoldMinutes, expected an integer from 1 to 1440" }}
+{{- end }}
 {{- $apps := dict
   "auth-service" (dict "port" 8080 "env" (dict "DB_HOST" "auth-db" "DB_PORT" "5432" "DB_USER" "postgres" "DB_NAME" "authdb" "CONSUL_ADDRESS" "consul:8500" "FRONTEND_URL" "http://localhost:5174" "GOOGLE_REDIRECT_URL" "http://localhost:5174/api/auth/callback"))
   "room-service" (dict "port" 8083 "health" "/health" "env" (dict "SERVER_HOST" "0.0.0.0" "SERVER_PORT" "8083" "DB_HOST" "room-db" "DB_PORT" "5432" "DB_USER" "postgres" "DB_NAME" "room_service_db" "DB_SSL_MODE" "disable" "CONSUL_HOST" "consul" "CONSUL_PORT" "8500"))
   "pricing-service" (dict "port" 5003 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:5003" "Consul__Address" "http://consul:8500" "Database__AutoMigrate" "true"))
   "payment-service" (dict "port" 80 "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "Payment__EnablePspSimulation" "true" "RabbitMq__Host" "rabbitmq" "RabbitMq__Username" "booking" "Seq__Url" "http://seq:80"))
-  "bookings-service" (dict "port" 80 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "ConnectionStrings__Mongo" "mongodb://mongodb" "RabbitMq__Username" "booking" "PricingService__AllowTestRates" "true" "PaymentService__Url" "http://payment-service:80" "RoomService__Url" "http://room-service:8083" "Serilog__WriteTo__1__Args__serverUrl" "http://seq:80"))
+  "bookings-service" (dict "port" 80 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:80" "ASPNETCORE_ENVIRONMENT" "Development" "Booking__HoldMinutes" (toString .Values.bookingHoldMinutes) "ConnectionStrings__Mongo" "mongodb://mongodb" "RabbitMq__Username" "booking" "PricingService__AllowTestRates" "true" "PaymentService__Url" "http://payment-service:80" "RoomService__Url" "http://room-service:8083" "Serilog__WriteTo__1__Args__serverUrl" "http://seq:80"))
   "notification-service" (dict "port" 8080 "health" "/health" "env" (dict "ASPNETCORE_URLS" "http://+:8080" "Mailpit__Enabled" "true"))
   "guest-service" (dict "port" 8080 "health" "/health" "env" (dict "GUEST_DATABASE_URL" "postgres://postgres:$(DB_PASSWORD)@guest-db:5432/guests?sslmode=disable"))
   "booking-frontend" (dict "port" 80 "env" (dict)) -}}

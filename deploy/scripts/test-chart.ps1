@@ -11,6 +11,19 @@ foreach ($file in Get-ChildItem $PSScriptRoot -Filter '*.ps1') {
 helm lint $chart
 $render = @('template','hotel-booking',$chart,'--namespace','hotel-booking-local','--set-string','imageTag=baseline')
 $base = (helm @render) -join "`n"
+foreach ($minutes in 1,15,1440) {
+    $manifest = if ($minutes -eq 15) { $base } else { (helm @render --set-string "bookingHoldMinutes=$minutes") -join "`n" }
+    $consumer = @($manifest -split '(?m)^---\s*\n' | Where-Object { $_ -match 'Booking__HoldMinutes' })
+    if ($consumer.Count -ne 1 -or $consumer[0] -notmatch '(?m)^  name: bookings-service$' -or
+        !$consumer[0].Contains('name: Booking__HoldMinutes, value: "' + $minutes + '"')) {
+        throw "Incorrect hold duration in booking deployment ($minutes)."
+    }
+}
+foreach ($bad in '0','-1','1441','1.5','abc','') {
+    try { helm @render --set-string "bookingHoldMinutes=$bad" 2>&1 | Out-Null }
+    catch [System.Management.Automation.NativeCommandExitException] { continue }
+    throw "Invalid hold duration accepted ($bad)."
+}
 $storage = @($base -split '(?m)^---\s*\n' | Where-Object { $_ -match 'guest-profile-storage' })
 if ($storage.Count -ne 1 -or $storage[0] -notmatch '(?m)^  name: guest-service$' -or
     $storage[0] -notmatch 'key: GUEST_PROFILE_KEY' -or $storage[0] -notmatch 'type: Recreate') {

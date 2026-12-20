@@ -298,6 +298,7 @@ services:
       GUEST_SERVICE_KEY: ${GUEST_SERVICE_KEY:?Set GUEST_SERVICE_KEY}
       ASPNETCORE_URLS: http://+:80
       ASPNETCORE_ENVIRONMENT: Development
+      Booking__HoldMinutes: ${BOOKING_HOLD_MINUTES:-15}
       ConnectionStrings__Postgres: >-
         Host=bookings-db;Database=booking;Username=booking;Password=booking
       ConnectionStrings__RabbitMq: rabbitmq://guest:guest@rabbitmq

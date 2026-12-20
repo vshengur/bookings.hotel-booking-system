@@ -1,4 +1,6 @@
 imageTag: local
+# Applied when a new booking is created (1–1440 minutes).
+bookingHoldMinutes: 15
 # Optional overrides for individual services in a single-node cluster.
 imageTags: {}
 # Disable only when staging the older notification release before guest-service exists.

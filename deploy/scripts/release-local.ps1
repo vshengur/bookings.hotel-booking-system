@@ -1,6 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding(DefaultParameterSetName='Build')]
 param(
+    [Parameter(Mandatory, ParameterSetName='Hold')][ValidateRange(1,1440)][int]$HoldMinutes,
     [Parameter(Mandatory, ParameterSetName='Check')][switch]$CheckOnly,
     [Parameter(ParameterSetName='Build')]
     [Parameter(Mandatory, ParameterSetName='Prepared')]
@@ -9,7 +10,7 @@ param(
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$InboxTag,
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$GuestTag,
     [Parameter(ParameterSetName='Chart')][ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$')][string]$ProfileTag,
-    [Parameter(Mandatory, ParameterSetName='Chart')][ValidatePattern('^([0-9a-f]{40}|0\.[456]\.0)$')][string]$ChartRevision,
+    [Parameter(Mandatory, ParameterSetName='Chart')][ValidatePattern('^([0-9a-f]{40}|0\.[4567]\.0)$')][string]$ChartRevision,
     [Parameter(ParameterSetName='Prepared')]
     [Parameter(ParameterSetName='Build')][string[]]$Services = @(),
     [Parameter(Mandatory, ParameterSetName='Prepared')][switch]$UseExisting,
@@ -31,9 +32,10 @@ $gitRepo = 'https://github.com/vshengur/bookings.hotel-booking-system.git'
 $helmRepos = @{
     '0.4.0' = 'http://booking-chart-0-4-0.argocd.svc.cluster.local'
     '0.5.0' = 'http://booking-chart-0-5-0.argocd.svc.cluster.local'
+    '0.7.0' = 'http://booking-chart-0-7-0.argocd.svc.cluster.local'
     '0.6.0' = 'http://booking-chart-0-6-0.argocd.svc.cluster.local'
 }
-$privateCharts = @('0.5.0','0.6.0')
+$privateCharts = @('0.5.0','0.6.0','0.7.0')
 
 function Test-ReleaseSource($Source) {
     if ($Source.helm.releaseName -cne $profileName -or
@@ -70,7 +72,16 @@ function Get-VolumeIds {
 function Get-ImageIds($Source) {
     $apps = @(Get-ReleaseApps $Source)
     $tags = @{}
+    $hasPeriod = $false
     foreach ($param in $Source.helm.parameters) {
+        if ($param.name -ceq 'bookingHoldMinutes') {
+            if ($hasPeriod -or $Source.targetRevision -ne '0.7.0' -or
+                $param.value -notmatch '^[1-9][0-9]{0,3}$' -or [int]$param.value -gt 1440) {
+                throw 'Invalid or duplicate bookingHoldMinutes for this chart.'
+            }
+            $hasPeriod = $true
+            continue
+        }
         if ($param.value -cnotmatch '^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$' -or $tags.ContainsKey($param.name) -or
             ($param.name -cne 'imageTag' -and $param.name -cnotin ($apps | ForEach-Object { "imageTags.$_" }))) {
             throw "Invalid or duplicate parameter $($param.name)."
@@ -245,7 +256,13 @@ if ($rollback) {
     $originalImages = Get-ImageIds $source
     Test-ReleaseState $originalImages
     if ($CheckOnly) { return }
-    if ($ChartRevision) {
+    if ($HoldMinutes) {
+        if ($source.targetRevision -ne '0.7.0') { throw 'Upgrade to chart 0.7.0 before setting the hold period.' }
+        $target.helm.parameters = @($source.helm.parameters | Where-Object name -ne 'bookingHoldMinutes')
+        if ($HoldMinutes -ne 15) {
+            $target.helm.parameters += [pscustomobject]@{name='bookingHoldMinutes'; value="$HoldMinutes"; forceString=$true}
+        }
+    } elseif ($ChartRevision) {
         if ($helmRepos.ContainsKey($ChartRevision)) {
             $target = [pscustomobject]@{repoURL=$helmRepos[$ChartRevision]; chart=$namespace; targetRevision=$ChartRevision; helm=$target.helm}
         } else {
@@ -285,7 +302,8 @@ if ($rollback) {
             })
             $target.helm.parameters = @($source.helm.parameters | Where-Object name -notin $overrides.name) + $overrides
         } else {
-            $target.helm.parameters = @([pscustomobject]@{name='imageTag'; value=$Tag; forceString=$true})
+            $target.helm.parameters = @([pscustomobject]@{name='imageTag'; value=$Tag; forceString=$true}) +
+                @($source.helm.parameters | Where-Object name -eq 'bookingHoldMinutes')
         }
         if (!$UseExisting) {
             if ($Tag -ceq 'local') { throw 'Use an immutable release tag.' }
@@ -301,7 +319,7 @@ if ($target.targetRevision -in $privateCharts -and $source.targetRevision -notin
 }
 if ('guest-service' -in $apps -and $target.targetRevision -notin $privateCharts) {
     $private = kubectl @workload exec deploy/guest-db -- psql -XqAt -U postgres -d guests -c "SELECT to_regclass('guest_storage') IS NOT NULL"
-    if ($private -ne 'f') { throw 'Encrypted profiles require chart 0.5.0 or 0.6.0. A legacy image rollback would break profile access.' }
+    if ($private -ne 'f') { throw 'Encrypted profiles require chart 0.5.0 or later. A legacy image rollback would break profile access.' }
 }
 if ((Get-ReleaseKey $target) -ceq (Get-ReleaseKey $source)) { throw 'Target release is already selected.' }
 if ('guest-service' -notin $apps -and 'guest-service' -in (Get-ReleaseApps $target) -and !$GuestTag -and !$rollback) {
