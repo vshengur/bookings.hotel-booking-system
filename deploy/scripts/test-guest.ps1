@@ -40,6 +40,7 @@ try {
         docker exec $container pg_dump -U postgres -Fc -f /tmp/guest.dump guest_test
         docker exec $container createdb -U postgres guest_restored
         docker exec $container pg_restore -U postgres --exit-on-error -d guest_restored /tmp/guest.dump
+        docker exec $container createdb -U postgres booking_recovery_test
         $env:GUEST_TEST_DATABASE_URL = $env:GUEST_TEST_DATABASE_URL.Replace('/guest_test?', '/guest_restored?')
         go -C $service test -v -count=1 -run '^TestRestoredProfiles$' .
     }

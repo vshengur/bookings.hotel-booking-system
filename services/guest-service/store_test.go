@@ -23,18 +23,30 @@ func TestRestoredProfiles(t *testing.T) {
 	if !strings.HasSuffix(dsn, "/guest_restored?sslmode=disable") {
 		t.Skip("use deploy/scripts/test-guest.ps1")
 	}
-	if _, err := openProfiles(dsn, strings.Repeat("cd", 32), false); err == nil {
-		t.Fatal("restored database accepted a different key")
+	if _, err := openProfiles(dsn, testDataKey, false); err == nil {
+		t.Fatal("service accepted staging database")
 	}
-	s, err := openProfiles(dsn, testDataKey, false)
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool, err := s.db.DB()
+	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	wrong, err := profileCipher(strings.Repeat("cd", 32))
+	if err != nil || (store{db, wrong}).checkKey(db) == nil {
+		t.Fatal("restored database accepted a different key")
+	}
+	box, err := profileCipher(testDataKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := store{db, box}
+	if err := s.checkKey(db); err != nil {
+		t.Fatal(err)
+	}
 	var rows []storedGuest
 	if err := s.db.Select("id").Find(&rows).Error; err != nil || len(rows) != 1 {
 		t.Fatal("expected one restored profile")
@@ -47,6 +59,7 @@ func TestRestoredProfiles(t *testing.T) {
 	if err != nil || len(history) != 2 || currentDecision(history).Granted {
 		t.Fatal("restored choice mismatch")
 	}
+	t.Run("reconcile", func(t *testing.T) { testReconciliation(t, dsn, s, g) })
 }
 
 func TestPrivateFields(t *testing.T) {

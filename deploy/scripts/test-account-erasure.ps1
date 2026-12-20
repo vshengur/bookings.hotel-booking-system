@@ -96,6 +96,8 @@ try {
     if ((Invoke-TestSql guests "SELECT count(*) FROM room_order_decisions WHERE owner='$owner'") -ne '1') {
         throw 'Consent was not recorded'
     }
+    # Capture a stale copy while both the profile and grant still exist.
+    docker exec $pg pg_dump -U postgres -Fc -f /tmp/before-erasure.dump guests
     Invoke-TestSql postgres "INSERT INTO bookings (id,guest_id,check_in_date,check_out_date,created_at_utc,status)
         VALUES ('$booking','$owner',current_date+2,current_date+3,now(),'Confirmed')"
     Invoke-TestSql payment "INSERT INTO payment_intents (id,booking_id,amount,currency,status,created_at) VALUES (gen_random_uuid(),'$booking',1234,'EUR','succeeded',now())"
@@ -156,6 +158,22 @@ try {
         if ((Invoke-TestSql $item.db $item.sql) -ne $item.want) { throw "Unexpected final state in $($item.db)" }
     }
     Write-Host 'PASS automatic erasure after Auth restart without another DELETE, session revoked, profile and inbox removed, booking unlinked and refund retained.'
+    docker exec $pg createdb -U postgres guests_restored
+    docker exec $pg pg_restore --exit-on-error -U postgres -d guests_restored /tmp/before-erasure.dump
+    $counts = "SELECT (SELECT count(*) FROM guests WHERE id='$owner'),
+        (SELECT count(*) FROM room_order_decisions WHERE owner='$owner'),
+        (SELECT count(*) FROM closed_guests WHERE subject_hash=sha256(uuid_send('$owner'::uuid)))"
+    if ((Invoke-TestSql guests_restored $counts) -ne '1|1|0') { throw 'Expected a pre-erasure snapshot' }
+    Invoke-TestSql postgres "CREATE ROLE recovery_reader LOGIN PASSWORD '$password';
+        GRANT SELECT (subject_hash) ON closed_guests TO recovery_reader"
+    foreach ($attempt in 1..2) {
+        docker run --rm --pull never --network $network -e "GUEST_PROFILE_KEY=$profileKey" `
+            -e "GUEST_DATABASE_URL=postgres://postgres:${password}@postgres:5432/guests_restored?sslmode=disable" `
+            -e "BOOKING_CLOSURES_URL=postgres://recovery_reader:${password}@postgres:5432/postgres?sslmode=disable" `
+            "hotel-booking/guest-service:$GuestTag" reconcile-restore
+        if ((Invoke-TestSql guests_restored $counts) -ne '0|0|1') { throw "Stale guest data on attempt $attempt" }
+    }
+    Write-Host 'PASS old Guest backup reconciled twice against Booking, profile and consent removed, closure retained.'
 } finally {
     foreach ($container in $containers) { docker rm -fv $container | Out-Null }
     docker network rm $networkId | Out-Null
