@@ -68,7 +68,19 @@ $app.status.history | Select-Object id, revision, @{Name='tags'; Expression={$_.
 
 The default tag includes a UTC timestamp. Chart 0.2.0 supports `imageTags.<service>`. With `-Services`, only selected images receive a new tag. A full release sets `imageTag` for all applications and clears overrides. Keep previous tags for rollback. Retry partial builds with a fresh tag.
 
-The script updates the live Application and requests a manual sync without prune. Encrypted guest profiles require the internal chart 0.5.0 or 0.6.0 and a guest image labelled `org.hotel-booking.guest-storage=2`. Use `-RollbackId` only for compatible history entries. Reapplying `deploy/argocd/application.yaml` bypasses the script's compatibility checks. Keep the file in sync with the intended release.
+### Booking hold duration
+
+Chart 0.7.0 accepts `bookingHoldMinutes` from 1 to 1440. When upgrading from 0.6.0, stage the chart, select it with `-ChartRevision 0.7.0`, then deploy the compatible room-service before bookings-service. The booking migration preserves 15 minutes for older rows. Change the duration after both services are ready.
+
+```powershell
+./deploy/scripts/release-local.ps1 -HoldMinutes 2
+# After the test, restore the chart default
+./deploy/scripts/release-local.ps1 -HoldMinutes 15
+```
+
+Only new bookings use the new duration. The command updates the live Helm parameters through Argo CD. For a persistent non-default setting also add `bookingHoldMinutes` as a string parameter to the Application manifest. Restore 15 before rolling back to an older chart or image.
+
+The script updates the live Application and requests a manual sync without prune. Encrypted guest profiles require the internal chart 0.5.0 or later and a guest image labelled `org.hotel-booking.guest-storage=2`. Use `-RollbackId` only for compatible history entries. Reapplying `deploy/argocd/application.yaml` bypasses the script's compatibility checks. Keep the file in sync with the intended release.
 
 Run `./deploy/scripts/test-chart.ps1` before changing revisions. The CI workflow checks chart rendering and invalid tags, frontend lint, audit and build, service tests and eight Docker builds. It does not publish images or deploy to Minikube.
 
@@ -137,7 +149,7 @@ For an upgrade from 0.3.0, build the guest image with a new tag. The staging scr
 
 Stage the chart with `./deploy/scripts/stage-local-chart.ps1`. The script checks the archive, creates an immutable ConfigMap, a ClusterIP server and a credential-free Argo CD repository declaration. It accepts identical input on a repeat run. Changed files require a new version and a corresponding update to the allowed source in the release script. Use `-CheckOnly` to verify the package without cluster access. Keep the repository available for reconciliation and rollback.
 
-For the first upgrade from 0.3.0, after staging guest-service, build booking-frontend and notification-service with a shared new tag and run `./deploy/scripts/release-local.ps1 -ChartRevision 0.6.0 -GuestTag $tag -ProfileTag $profileTag`.
+For the first upgrade from 0.3.0, after staging guest-service, build booking-frontend and notification-service with a shared new tag and run `./deploy/scripts/release-local.ps1 -ChartRevision 0.7.0 -GuestTag $tag -ProfileTag $profileTag`.
 
 For an existing 0.4.0 installation, stop test traffic, verify recovery of the database backup and use fresh image tags. The migration verifies each row and the final count in one transaction. See [guest storage and recovery](../services/guest-service/README.md) for the separate offline downgrade procedure and its limitations.
 
@@ -145,15 +157,15 @@ For an existing 0.4.0 installation, stop test traffic, verify recovery of the da
 ./deploy/scripts/create-guest-secret.ps1
 ./deploy/scripts/build-images.ps1 -Services guest-service -Tag $tag
 ./deploy/scripts/stage-local-chart.ps1
-./deploy/scripts/release-local.ps1 -ChartRevision 0.6.0 -GuestTag $tag
+./deploy/scripts/release-local.ps1 -ChartRevision 0.7.0 -GuestTag $tag
 ./deploy/scripts/release-local.ps1 -Services booking-frontend
 ```
 
-To upgrade 0.5.0, stage the new chart and sync it with existing images before deploying the clients. Chart 0.6.0 also supplies the guest lookup credential to bookings-service and payment-service. The encryption key stays with guest-service. No database migration is needed for this upgrade.
+To upgrade 0.5.0, stage the new chart and sync it with existing images before deploying the clients. Chart 0.7.0 also supplies the guest lookup credential to bookings-service and payment-service. The encryption key stays with guest-service. The chart alone does not migrate the booking database. The new Booking image adds the hold duration on startup.
 
 ```powershell
 ./deploy/scripts/stage-local-chart.ps1
-./deploy/scripts/release-local.ps1 -ChartRevision 0.6.0
+./deploy/scripts/release-local.ps1 -ChartRevision 0.7.0
 ./deploy/scripts/release-local.ps1 -Services bookings-service,payment-service,notification-service,booking-frontend
 ```
 
@@ -203,4 +215,4 @@ node scripts/lifecycle-check.cjs --k8s --quick
 node scripts/lifecycle-check.cjs --k8s
 ```
 
-The one-guest smoke test also checks SignalR negotiation, notifications and read receipts. Without either switch it leaves one confirmed booking. The quick two-guest run checks price tampering, failed payment, concurrent requests, cancellation and access to private notifications. The full run also checks guest isolation for the booking and payment APIs and the real hold deadline. It takes about 16 minutes and leaves a confirmed test booking. Omitting `--k8s` selects Compose on 8080.
+The one-guest smoke test also checks SignalR negotiation, notifications and read receipts. Without either switch it leaves one confirmed booking. The quick two-guest run checks price tampering, failed payment, concurrent requests, cancellation and access to private notifications. The full run also checks guest isolation for the booking and payment APIs and the real hold deadline. It takes about one minute longer than the configured hold (16 minutes by default) and leaves a confirmed test booking. Omitting `--k8s` selects Compose on 8080.

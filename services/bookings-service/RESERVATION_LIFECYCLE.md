@@ -1,5 +1,7 @@
 # Reservation lifecycle (P0)
 
+- Set `Booking__HoldMinutes` on bookings-service (integer 1–1440, default 15). Each new booking snapshots the duration in `bookings.hold_minutes`. Existing records keep 15 minutes on migration. Restarting with a different value leaves active deadlines unchanged.
+- The UTC deadline is creation time plus that duration. Booking exposes it as `paymentExpiresAt`, passes it to Room as `reserved_until` and schedules only the remaining time in Hangfire. Deploy Room before Booking. Legacy callers without a deadline keep Room's 15-minute default.
 - Creation acquires real holds before persisting the booking. A conflict returns HTTP 409. A partial acquisition or persistence failure releases the holds for that booking reference.
 - Room-service serializes reservations for each room with a PostgreSQL parent-row `FOR UPDATE` lock covering cleanup, overlap detection and insertion. Date intervals are half-open: checkout on another booking's check-in date is allowed. This works across service replicas.
 - Repeating reserve with the same booking reference and dates returns the original hold without extending its expiry. A different date range with that reference is rejected.
