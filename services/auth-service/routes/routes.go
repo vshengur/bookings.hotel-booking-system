@@ -6,13 +6,17 @@ import (
 	"github.com/vshengur/bookings.auth-service/handlers"
 	"github.com/vshengur/bookings.auth-service/repository"
 	"github.com/vshengur/bookings.auth-service/services"
-	"github.com/vshengur/bookings.auth-service/utils"
-	"strings"
+	"net/http"
+	"time"
 
 	"gorm.io/gorm"
 )
 
 func SetupRoutes(r *gin.Engine, db *gorm.DB) {
+	setup(r, db, repository.Accounts{DB: db}, &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+}
+
+func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *http.Client) {
 	userRepo := repository.NewUserRepository(db)
 
 	authHandler := handlers.AuthHandler{
@@ -33,7 +37,7 @@ func SetupRoutes(r *gin.Engine, db *gorm.DB) {
 	}
 
 	// Обработчик проверки токена
-	tokenHandler := &handlers.TokenHandler{}
+	tokenHandler := handlers.TokenHandler{Accounts: accounts}
 
 	// Health check
 	r.GET("/health", healthHandler.HealthCheck)
@@ -43,13 +47,12 @@ func SetupRoutes(r *gin.Engine, db *gorm.DB) {
 	// Callback после авторизации
 	r.GET("/callback", authHandler.GoogleCallback)
 
-	admin := r.Group("", func(c *gin.Context) {
-		header := c.GetHeader("Authorization")
-		claims, err := utils.ValidateJWT(strings.TrimPrefix(header, "Bearer "))
-		if !strings.HasPrefix(header, "Bearer ") || err != nil {
-			c.AbortWithStatus(401)
-			return
-		}
+	private := r.Group("", tokenHandler.Authenticate)
+	private.GET("/validate-token", tokenHandler.ValidateToken)
+	account := handlers.AccountHandler{Accounts: accounts, Client: client}
+	private.DELETE("/me", account.Erase)
+	admin := private.Group("", func(c *gin.Context) {
+		claims := c.MustGet("claims").(map[string]any)
 		if claims["role"] != "admin" {
 			c.AbortWithStatus(403)
 			return
@@ -61,6 +64,4 @@ func SetupRoutes(r *gin.Engine, db *gorm.DB) {
 	admin.POST("/users", userHandler.CreateUser)
 	admin.PUT("/users/:id", userHandler.UpdateUser)
 	admin.DELETE("/users/:id", userHandler.DeleteUser)
-
-	r.GET("/validate-token", tokenHandler.ValidateToken)
 }

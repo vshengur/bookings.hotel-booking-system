@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -8,29 +9,44 @@ import (
 	"github.com/vshengur/bookings.auth-service/utils"
 )
 
-type TokenHandler struct{}
+type AccountStore interface {
+	Active(context.Context, string, string, string) (bool, error)
+	Erase(context.Context, string, string, string, func() error) error
+}
 
-// ValidateToken проверяет валидность токена
-func (h *TokenHandler) ValidateToken(c *gin.Context) {
-	authHeader := c.GetHeader("Authorization")
-	if !strings.HasPrefix(authHeader, "Bearer ") {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header missing"})
+type TokenHandler struct{ Accounts AccountStore }
+
+func (h TokenHandler) Authenticate(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if !ok {
+		c.AbortWithStatus(401)
 		return
 	}
-
-	// Извлечение токена из заголовка
-	tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-
-	// Проверка токена
-	claims, err := utils.ValidateJWT(tokenString)
+	claims, err := utils.ValidateJWT(token)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid token", "details": err.Error()})
+		c.AbortWithStatus(401)
 		return
 	}
+	sub, _ := claims["sub"].(string)
+	email, _ := claims["email"].(string)
+	role, ok := claims["role"].(string)
+	if !ok || email == "" {
+		c.AbortWithStatus(401)
+		return
+	}
+	active, err := h.Accounts.Active(c.Request.Context(), sub, email, role)
+	if err != nil {
+		c.AbortWithStatus(503)
+		return
+	}
+	if !active {
+		c.AbortWithStatus(401)
+		return
+	}
+	c.Set("claims", map[string]any(claims))
+}
 
-	// Успешная проверка
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Token is valid",
-		"claims":  claims,
-	})
+func (h TokenHandler) ValidateToken(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"message": "Token is valid", "claims": c.MustGet("claims")})
 }

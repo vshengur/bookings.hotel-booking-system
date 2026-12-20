@@ -3,6 +3,7 @@ param([switch]$Preview)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $previous = $env:GUEST_TEST_DATABASE_URL
+$previousAuth = $env:AUTH_TEST_DATABASE_URL
 $previousPreview = $env:GUEST_UI_PREVIEW
 $previousGateway = $env:VITE_GATEWAY_URL
 $password = [guid]::NewGuid().ToString('N')
@@ -30,6 +31,11 @@ try {
         go -C $service test -v -count=1 -timeout 12m -run '^TestProfilePreview$'
     } else {
         go -C $service test -v -count=1 -skip '^(TestProfilePreview|TestRestoredProfiles)$' ./...
+        docker exec $container createdb -U postgres auth_test
+        $env:AUTH_TEST_DATABASE_URL = $env:GUEST_TEST_DATABASE_URL.Replace('/guest_test?', '/auth_test?')
+        $auth = Join-Path $PSScriptRoot '../../services/auth-service'
+        go -C $auth vet ./...
+        go -C $auth test -count=1 ./...
         # Keep the dump and the restored database inside this disposable container.
         docker exec $container pg_dump -U postgres -Fc -f /tmp/guest.dump guest_test
         docker exec $container createdb -U postgres guest_restored
@@ -39,6 +45,7 @@ try {
     }
 } finally {
     if ($Preview -and $marker -and (Test-Path -LiteralPath $marker.FullName)) { Remove-Item -LiteralPath $marker.FullName }
+    [Environment]::SetEnvironmentVariable('AUTH_TEST_DATABASE_URL',$previousAuth,'Process')
     [Environment]::SetEnvironmentVariable('GUEST_UI_PREVIEW',$previousPreview,'Process')
     [Environment]::SetEnvironmentVariable('VITE_GATEWAY_URL',$previousGateway,'Process')
     [Environment]::SetEnvironmentVariable('GUEST_TEST_DATABASE_URL',$previous,'Process')

@@ -63,8 +63,12 @@ func (r *userRepository) UpdateUser(id uint, updated *models.User) (*models.User
 		return nil, err
 	}
 	user.Email, user.FullName, user.Role = updated.Email, updated.FullName, updated.Role
-	if err := r.db.Save(user).Error; err != nil {
-		return nil, err
+	updatedRow := r.db.Model(user).Select("email", "full_name", "role").Updates(user)
+	if updatedRow.Error != nil {
+		return nil, updatedRow.Error
+	}
+	if updatedRow.RowsAffected != 1 {
+		return nil, gorm.ErrRecordNotFound
 	}
 	return user, nil
 }
