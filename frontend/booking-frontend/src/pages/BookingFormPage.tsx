@@ -1,13 +1,11 @@
+import { useNightlyRate } from '../useNightlyRate';
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { createBooking } from '../api/gateway';
 import { getGuestId } from '../auth';
-import { useSearch } from '../SearchContext';
-import type { Room } from '../types';
-
-// PoC: hardcoded price; replace with pricing-service call
-const NIGHTLY_PRICE = 120;
-const CURRENCY = 'EUR';
+import { useSearch } from '../useSearch';
+import { useProfile } from '../useProfile';
+import { ACCOMMODATION_TYPE_LABEL, type Room } from '../types';
 
 function nightsBetween(checkIn: string, checkOut: string) {
   return Math.max(
@@ -20,12 +18,14 @@ export default function BookingFormPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { params } = useSearch();
+  const { profile } = useProfile();
 
   const room: Room | undefined = location.state?.room;
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const pricing = useNightlyRate();
   if (!room) {
     return (
       <div className="page">
@@ -35,9 +35,12 @@ export default function BookingFormPage() {
     );
   }
 
+  if (pricing.error) return <p role="alert">Price unavailable. Please try again later.</p>;
+  if (!pricing.ready) return <p>Loading price…</p>;
+  const { amount, currency, simulated } = pricing.rate(room);
   const checkedRoom = room; // narrowed: Room (not undefined) — TypeScript can't narrow through closures
   const nights = nightsBetween(params.checkIn, params.checkOut);
-  const total = (NIGHTLY_PRICE * nights).toFixed(2);
+  const total = (amount * nights).toFixed(2);
 
   async function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
@@ -55,10 +58,10 @@ export default function BookingFormPage() {
           adults: params.adults,
           children: params.children,
           nights,
-          pricePerNight: { amount: NIGHTLY_PRICE, currency: CURRENCY },
+          pricePerNight: { amount, currency },
         }],
       });
-      navigate(`/payment/${bookingId}`, { state: { total } });
+      navigate(`/payment/${bookingId}`, { state: { total, currency } });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Booking failed');
     } finally {
@@ -72,13 +75,15 @@ export default function BookingFormPage() {
       <h1>Confirm your booking</h1>
 
       <div className="booking-summary">
-        <p><strong>Room:</strong> {room.room_type} — {room.room_number}</p>
+        {profile && <p><strong>Guest:</strong> {profile.firstName} {profile.lastName} · {profile.email}</p>}
+        <p><strong>Hotel:</strong> {room.hotel?.name ?? 'Hotel'}{room.hotel?.city ? ` · ${room.hotel.city}` : ''}</p>
+        <p><strong>Accommodation:</strong> {ACCOMMODATION_TYPE_LABEL[room.accommodation_type ?? 'room']} {room.room_number} · {room.room_type}</p>
         <p><strong>Check-in:</strong>  {params.checkIn}</p>
         <p><strong>Check-out:</strong> {params.checkOut}</p>
         <p><strong>Nights:</strong>    {nights}</p>
         <p><strong>Guests:</strong> {params.adults} adult{params.adults === 1 ? '' : 's'}{params.children > 0 ? `, ${params.children} child${params.children === 1 ? '' : 'ren'}` : ''}</p>
-        <p><strong>Price per night:</strong> {NIGHTLY_PRICE} {CURRENCY}</p>
-        <p><strong>Total:</strong> {total} {CURRENCY}</p>
+        <p><strong>Price per night:</strong> {amount} {currency}{simulated && " (test rate)"}</p>
+        <p><strong>Total:</strong> {total} {currency}</p>
       </div>
 
       {error && <p className="error">{error}</p>}

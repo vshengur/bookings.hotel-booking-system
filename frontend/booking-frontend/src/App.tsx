@@ -6,15 +6,23 @@ import PaymentPage      from './pages/PaymentPage';
 import ConfirmationPage from './pages/ConfirmationPage';
 import MyBookingsPage   from './pages/MyBookingsPage';
 import ProfilePage      from './pages/ProfilePage';
+import HotelPage        from './pages/HotelPage';
 import { SearchProvider } from './SearchContext';
-import { AuthProvider, useAuth } from './AuthContext';
+import { AuthProvider } from './AuthContext';
+import { useAuth } from './useAuth';
+import { useProfile } from './useProfile';
+import BookingInbox from './components/BookingInbox';
+import { lazy, Suspense } from 'react';
+
+const LocalCheck = globalThis.location.origin === 'http://localhost:5174' && import.meta.env.VITE_GATEWAY_URL === ''
+  ? lazy(() => import('./pages/LocalCheck'))
+  : null;
 
 const GATEWAY = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:8080';
-const GOOGLE_AUTH_ENABLED = import.meta.env.VITE_GOOGLE_AUTH_ENABLED === 'true';
 
 async function handleGoogleLogin() {
   try {
-    const res = await fetch(`${GATEWAY}/api/auth/login`, { redirect: 'manual' });
+    const res = await fetch(`${GATEWAY}/api/auth/login`, { redirect: 'manual', credentials: 'include' });
     if (res.type === 'opaqueredirect' || res.status === 302) {
       globalThis.location.href = `${GATEWAY}/api/auth/login`;
       return;
@@ -26,9 +34,25 @@ async function handleGoogleLogin() {
   }
 }
 
+function PrivatePage({ children }: { children: React.ReactNode }) {
+  return useAuth().authed ? children : <button onClick={handleGoogleLogin}>Sign in with Google</button>;
+}
+
+function ProfileLink() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { profile } = useProfile();
+  const name = profile ? `${profile.firstName} ${profile.lastName}` : user?.name || user?.email || 'User';
+  return <button className="nav-btn user-chip" aria-label={`My profile, ${name}`} onClick={() => navigate('/profile')}>
+    {user?.picture ? <img src={user.picture} alt="" className="user-avatar" />
+      : <span className="user-avatar-placeholder">{name[0].toUpperCase()}</span>}
+    <span className="user-name">{name}</span>
+  </button>;
+}
+
 function Header() {
   const navigate = useNavigate();
-  const { authed, user, logout, loginAsDemo } = useAuth();
+  const { authed, user, logout } = useAuth();
 
   return (
     <header className="app-header">
@@ -39,22 +63,15 @@ function Header() {
         {authed && (
           <>
             <button className="nav-btn" onClick={() => navigate('/my-bookings')}>My bookings</button>
-            <button className="nav-btn user-chip" onClick={() => navigate('/profile')}>
-              {user?.picture
-                ? <img src={user.picture} alt={user.name ?? 'user'} className="user-avatar" />
-                : <span className="user-avatar-placeholder">{(user?.name ?? user?.email ?? '?')[0].toUpperCase()}</span>
-              }
-              <span className="user-name">{user?.name ?? user?.email ?? 'User'}</span>
-            </button>
+            {user && <BookingInbox key={user.sub} />}
+            {user && <ProfileLink />}
             <button className="nav-btn nav-btn-outline" onClick={logout}>Sign out</button>
           </>
         )}
         {!authed && (
           <>
-            {GOOGLE_AUTH_ENABLED && (
               <button className="nav-btn nav-btn-outline" onClick={() => void handleGoogleLogin()}>Sign in</button>
-            )}
-            <button className="nav-btn nav-btn-demo" onClick={loginAsDemo}>Demo mode</button>
+
           </>
         )}
       </nav>
@@ -70,13 +87,15 @@ export default function App() {
           <Header />
           <main>
             <Routes>
+              {LocalCheck && <Route path="/poc-check" element={<PrivatePage><Suspense fallback="Loading…"><LocalCheck /></Suspense></PrivatePage>} />}
               <Route path="/"                        element={<SearchPage />} />
               <Route path="/rooms/:id"               element={<RoomDetailsPage />} />
-              <Route path="/booking"                 element={<BookingFormPage />} />
-              <Route path="/payment/:bookingId"      element={<PaymentPage />} />
-              <Route path="/confirmation/:bookingId" element={<ConfirmationPage />} />
-              <Route path="/my-bookings"             element={<MyBookingsPage />} />
-              <Route path="/profile"                 element={<ProfilePage />} />
+              <Route path="/hotels/:id"              element={<HotelPage />} />
+              <Route path="/booking"                 element={<PrivatePage><BookingFormPage /></PrivatePage>} />
+              <Route path="/payment/:bookingId"      element={<PrivatePage><PaymentPage /></PrivatePage>} />
+              <Route path="/confirmation/:bookingId" element={<PrivatePage><ConfirmationPage /></PrivatePage>} />
+              <Route path="/my-bookings"             element={<PrivatePage><MyBookingsPage /></PrivatePage>} />
+              <Route path="/profile"                 element={<PrivatePage><ProfilePage /></PrivatePage>} />
             </Routes>
           </main>
         </SearchProvider>

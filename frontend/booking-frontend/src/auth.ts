@@ -1,11 +1,9 @@
 const TOKEN_KEY = 'auth_token';
 const GUEST_KEY = 'guest_id';
 
-// PoC fallback guest id (used when not authenticated via Google OAuth)
-export const POC_GUEST_ID = '00000000-0000-0000-0000-000000000001';
-
 export interface UserInfo {
   sub: string;
+  expiresAt: number;
   email?: string;
   name?: string;
   picture?: string;
@@ -24,14 +22,13 @@ function decodeJwtPayload(token: string): Record<string, unknown> {
 
 export function getUserInfo(): UserInfo | null {
   const token = getToken();
-  if (token === 'demo') {
-    return { sub: POC_GUEST_ID, email: 'demo@poc.local', name: 'Demo User' };
-  }
   if (!token) return null;
   try {
     const payload = decodeJwtPayload(token);
+    if (!payload.sub || typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
     return {
       sub:     (payload.sub     as string) ?? '',
+      expiresAt: payload.exp * 1000,
       email:   (payload.email   as string) ?? undefined,
       name:    (payload.name    as string) ?? (payload.email as string | undefined)?.split('@')[0] ?? undefined,
       picture: (payload.picture as string) ?? undefined,
@@ -42,23 +39,18 @@ export function getUserInfo(): UserInfo | null {
 }
 
 export function getGuestId(): string {
-  return localStorage.getItem(GUEST_KEY) ?? POC_GUEST_ID;
+  const id = getUserInfo()?.sub;
+  if (!id) throw new Error('Sign in with Google');
+  return id;
 }
 
 export function isAuthenticated(): boolean {
-  return !!getToken();
+  return !!getUserInfo();
 }
 
 export function logout() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(GUEST_KEY);
-}
-
-// PoC: skip Google OAuth, act as the hardcoded demo guest
-export function loginAsDemo() {
-  // Store a sentinel (not a real JWT) so isAuthenticated() returns true
-  localStorage.setItem(TOKEN_KEY, 'demo');
-  localStorage.setItem(GUEST_KEY, POC_GUEST_ID);
 }
 
 // Call this on app start — picks up ?token= from the OAuth callback redirect
@@ -69,15 +61,7 @@ export function tryConsumeTokenFromUrl() {
 
   localStorage.setItem(TOKEN_KEY, token);
 
-  // Decode JWT payload to extract sub (user id / email)
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    const sub = payload.sub ?? payload.email ?? POC_GUEST_ID;
-    localStorage.setItem(GUEST_KEY, sub);
-  } catch {
-    // malformed token — use fallback
-  }
-
+  if (!isAuthenticated()) logout();
   // Clean token from URL without a page reload
   params.delete('token');
   const clean = params.toString();

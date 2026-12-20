@@ -108,6 +108,69 @@ services:
       retries: 5
     networks: [booking-net]
 
+  guest-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: guests
+      POSTGRES_USER: guests
+      POSTGRES_PASSWORD: guests
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U guests"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes: [guest-data:/var/lib/postgresql/data]
+    networks: [booking-net]
+
+  guest-service:
+    build: ./services/guest-service
+    restart: on-failure
+    depends_on:
+      guest-db:
+        condition: service_healthy
+    environment:
+      GUEST_DATABASE_URL: postgres://guests:guests@guest-db:5432/guests?sslmode=disable
+      GUEST_PROFILE_KEY: ${GUEST_PROFILE_KEY:?Set a dedicated 32-byte hex GUEST_PROFILE_KEY}
+      GUEST_SERVICE_KEY: ${GUEST_SERVICE_KEY:?Set GUEST_SERVICE_KEY}
+    networks: [booking-net]
+
+  notification-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notifications
+      POSTGRES_PASSWORD: notifications
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U notifications"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes: [notification-data:/var/lib/postgresql/data]
+    networks: [booking-net]
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [booking-net]
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    restart: on-failure
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Postgres: Host=notification-db;Database=notifications;Username=notifications;Password=notifications
+      GUEST_SERVICE_KEY: ${GUEST_SERVICE_KEY:?Set GUEST_SERVICE_KEY}
+      RabbitMq__Username: guest
+      RabbitMq__Password: guest
+      Mailpit__Enabled: "true"
+    networks: [booking-net]
+
   bookings-db:
     image: postgres:16-alpine
     container_name: bookings-db
@@ -139,8 +202,9 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       CONSUL_ADDRESS: consul:8500
       CONSUL_FOLDER: config
-      # Google OAuth credentials loaded from Consul KV at runtime (not from env).
-      # Set them via: curl -X PUT -d "<value>" http://localhost:8500/v1/kv/config/GOOGLE_CLIENT_ID
+      # Optional local .env values; when empty, auth-service can use Consul KV.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-http://localhost:8080/api/auth/callback}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     networks: [booking-net]
@@ -154,6 +218,7 @@ services:
       consul:
         condition: service_started
     environment:
+      BOOKING_SERVICE_KEY: ${BOOKING_SERVICE_KEY:?Set BOOKING_SERVICE_KEY}
       SERVER_HOST: "0.0.0.0"
       SERVER_PORT: "8083"
       DB_HOST: room-db
@@ -177,6 +242,7 @@ services:
       consul:
         condition: service_started
     environment:
+      Database__AutoMigrate: "true"
       ASPNETCORE_URLS: http://+:5003
       ConnectionStrings__DefaultConnection: >-
         Host=pricing-db;Port=5432;Database=pricing_db;Username=postgres;Password=postgres
@@ -198,9 +264,12 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      BOOKING_SERVICE_KEY: ${BOOKING_SERVICE_KEY:?Set BOOKING_SERVICE_KEY}
       ASPNETCORE_URLS: http://+:80
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Db: Host=payment-db;Database=payment;Username=postgres;Password=postgres
+      Psp__WebhookSecret: ${POC_WEBHOOK_SECRET:-}
+      Payment__EnablePspSimulation: ${POC_ENABLE_PSP_SIMULATION:-true}
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: guest
       RabbitMq__Password: guest
@@ -224,12 +293,14 @@ services:
       payment-service:
         condition: service_started
     environment:
+      BOOKING_SERVICE_KEY: ${BOOKING_SERVICE_KEY:?Set BOOKING_SERVICE_KEY}
       ASPNETCORE_URLS: http://+:80
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Postgres: >-
         Host=bookings-db;Database=booking;Username=booking;Password=booking
       ConnectionStrings__RabbitMq: rabbitmq://guest:guest@rabbitmq
       ConnectionStrings__Mongo: mongodb://mongodb
+      PricingService__AllowTestRates: "true"
       PaymentService__Url: http://payment-service:80
       RoomService__Url: http://room-service:8083
       Serilog__WriteTo__1__Args__serverUrl: http://seq:80
@@ -246,6 +317,8 @@ services:
       - pricing-service
       - payment-service
       - bookings-service
+      - notification-service
+      - guest-service
     ports:
       - "8080:8080"
     volumes:
@@ -256,3 +329,7 @@ services:
 networks:
   booking-net:
     external: true
+
+volumes:
+  notification-data: {}
+  guest-data: {}

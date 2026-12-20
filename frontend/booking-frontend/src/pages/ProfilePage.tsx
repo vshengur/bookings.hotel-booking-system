@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../AuthContext';
+import { useAuth } from '../useAuth';
 import { getMyBookings } from '../api/gateway';
 import { getGuestId } from '../auth';
+import { useProfile } from '../useProfile';
+import GuestEditor from '../components/GuestEditor';
 import type { Booking, BookingStatus } from '../types';
 
 const STATUS_LABEL: Record<BookingStatus, string> = {
@@ -30,6 +32,8 @@ const STATUS_CLASS: Record<BookingStatus, string> = {
 export default function ProfilePage() {
   const navigate = useNavigate();
   const { authed, user, logout } = useAuth();
+  const { profile } = useProfile();
+  const displayName = profile ? `${profile.firstName} ${profile.lastName}` : user?.name;
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState('');
@@ -51,16 +55,17 @@ export default function ProfilePage() {
         {user?.picture
           ? <img src={user.picture} alt={user.name ?? ''} className="profile-avatar" />
           : <div className="profile-avatar-placeholder">
-              {(user?.name ?? user?.email ?? '?')[0].toUpperCase()}
+              {displayName?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || '?'}
             </div>
         }
         <div className="profile-info">
-          {user?.name  && <p className="profile-name">{user.name}</p>}
+          <h1 className="profile-name">{displayName || 'My profile'}</h1>
           {user?.email && <p className="profile-email">{user.email}</p>}
-          <p className="profile-id">Guest ID: <code>{getGuestId()}</code></p>
+          <p className="profile-id">Signed in with Google</p>
         </div>
         <button className="nav-btn-outline profile-logout" onClick={logout}>Sign out</button>
       </div>
+      <GuestEditor />
 
       {/* ── Bookings ── */}
       <h2>My bookings</h2>

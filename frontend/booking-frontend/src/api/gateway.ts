@@ -1,10 +1,13 @@
 import type {
   SearchRoomsResponse,
   Room,
+  Hotel,
+  RoomPrice,
+  PropertyType,
   Booking,
   PaymentIntentResponse,
 } from '../types';
-import { getToken } from '../auth';
+import { getToken, getUserInfo } from '../auth';
 
 const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:8080';
 
@@ -13,19 +16,116 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+export class GatewayError extends Error {
+  constructor(readonly status: number, path: string, message: string) {
+    super(`${status} ${path}: ${message}`);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...init?.headers },
     ...init,
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...init?.headers },
   });
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(`${res.status} ${path}: ${text}`);
+    throw new GatewayError(res.status, path, text);
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   return text ? JSON.parse(text) as T : undefined as T;
 }
+
+export interface GuestDetails {
+  preferences?: { roomType: string; floor: string };
+  firstName: string;
+  lastName: string;
+  phone: string;
+  dateOfBirth: string | null;
+  address: { street: string; city: string; country: string; postalCode: string };
+}
+export interface GuestProfile extends GuestDetails {
+  id: string;
+  email: string;
+  updatedAt: string;
+}
+
+// A storage event from a second tab may still be queued when the form is submitted.
+export async function guestProfile(owner: string, method: 'GET' | 'POST' | 'PUT', signal: AbortSignal, details?: GuestDetails) {
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  const result = await request<GuestProfile>(method === 'POST' ? '/api/guests' : '/api/guests/me', {
+    method, signal, body: details && JSON.stringify(details),
+  });
+  if (result.id !== owner || getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  return result;
+}
+
+export interface BookingNotice {
+  id: string;
+  bookingId: string;
+  status: 'Confirmed' | 'Cancelled' | 'Expired' | 'Failed';
+  checkIn: string;
+  checkOut: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export const getBookingNotices = () => request<BookingNotice[]>('/api/booking/notifications');
+export const markNoticeRead = (id: string) =>
+  request<void>(`/api/booking/notifications/${id}/read`, { method: 'POST' });
+
+export async function connectInbox(onChange: () => void, onSync: () => void, signal: AbortSignal) {
+  const { HubConnectionBuilder, LogLevel } = await import('@microsoft/signalr');
+  if (signal.aborted) return;
+  const hub = new HubConnectionBuilder()
+    .withUrl(`${BASE}/hubs/booking`, { accessTokenFactory: () => getToken() ?? '' })
+    .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) })
+    .configureLogging(LogLevel.None)
+    .build();
+  hub.on('BookingInboxChanged', onChange);
+  hub.onreconnected(onSync);
+  let retry: number | undefined;
+  signal.addEventListener('abort', () => {
+    window.clearTimeout(retry);
+    void hub.stop();
+  }, { once: true });
+  async function start() {
+    if (signal.aborted) return;
+    try {
+      await hub.start();
+      onSync();
+    } catch {
+      if (!signal.aborted) retry = window.setTimeout(start, 10000);
+    }
+  }
+  await start();
+}
+
+export async function checkGuestSession() {
+  const { claims } = await request<{ claims: { sub: string; role: string } }>('/api/auth/validate-token');
+  if (!claims.sub || claims.role === 'admin') throw new Error('Use a non-admin Google account.');
+  const guest = await guestProfile(claims.sub, 'GET', new AbortController().signal);
+  if (!guest.firstName || !guest.lastName) throw new Error('Complete the guest profile first.');
+  const { HubConnectionBuilder, HttpTransportType, LogLevel } = await import('@microsoft/signalr');
+  for (const transport of [HttpTransportType.LongPolling, HttpTransportType.WebSockets]) {
+    const hub = new HubConnectionBuilder()
+      .withUrl(`${BASE}/hubs/booking`, { transport, accessTokenFactory: () => getToken() ?? '' })
+      .configureLogging(LogLevel.None)
+      .build();
+    try {
+      await hub.start();
+      if (!hub.connectionId) throw new Error();
+    } catch {
+      // A browser transport error can include a URL containing the access token.
+      throw new Error(`SignalR ${HttpTransportType[transport]} handshake failed`);
+    } finally {
+      await hub.stop();
+    }
+  }
+  return claims.sub;
+}
+
+export const lookupGuest = (id: string) => request<GuestProfile>(`/api/guests/${encodeURIComponent(id)}`);
 
 // ── Rooms ──────────────────────────────────────────────────────────────────
 
@@ -38,14 +138,38 @@ export function searchRooms(
   checkOut: string,
   adults: number,
   children: number,
+  hotelId = 0,
+  hotelQuery = '',
+  page = 1,
+  propertyType: PropertyType | '' = '',
 ): Promise<SearchRoomsResponse> {
   const q = new URLSearchParams({
     checkIn:  toRfc3339(checkIn),
     checkOut: toRfc3339(checkOut),
     adults: String(adults),
     children: String(children),
+    page: String(page),
+    pageSize: '100',
   });
+  if (hotelId > 0) q.set('hotelId', String(hotelId));
+  if (hotelQuery.trim()) q.set('hotelQuery', hotelQuery.trim());
+  if (propertyType) q.set('propertyType', propertyType);
   return request(`/api/rooms/search?${q}`);
+}
+
+export async function searchAllRooms(checkIn: string, checkOut: string, adults: number, children: number, hotelId = 0, hotelQuery = '', propertyType: PropertyType | '' = ''): Promise<Room[]> {
+  const first = await searchRooms(checkIn, checkOut, adults, children, hotelId, hotelQuery, 1, propertyType);
+  const remaining = await Promise.all(Array.from({ length: Math.max(0, first.total_pages - 1) }, (_, index) =>
+    searchRooms(checkIn, checkOut, adults, children, hotelId, hotelQuery, index + 2, propertyType)));
+  return [first, ...remaining].flatMap(page => page.rooms ?? []);
+}
+
+export function getHotels(): Promise<{ hotels: Hotel[] }> {
+  return request('/api/hotels');
+}
+
+export function getActiveRoomPrices(): Promise<RoomPrice[]> {
+  return request('/api/pricing/active');
 }
 
 export function getRoom(id: number): Promise<Room> {
@@ -107,10 +231,11 @@ export function createPaymentIntent(bookingId: string): Promise<PaymentIntentRes
   });
 }
 
-// PoC only: simulate PSP webhook so payment moves booking forward
-export function simulatePaymentSuccess(bookingId: string): Promise<void> {
-  return request('/payment/webhook', {
+// The backend exposes this endpoint only in explicitly enabled Development mode.
+export type TestPaymentScenario = 'success' | 'insufficient_funds' | 'expired_card' | 'bank_unavailable';
+
+export function simulatePaymentSuccess(bookingId: string, scenario: TestPaymentScenario = 'success'): Promise<void> {
+  return request(`/payment/simulate/${bookingId}?scenario=${encodeURIComponent(scenario)}`, {
     method: 'POST',
-    body: JSON.stringify({ bookingId, status: 'Succeeded' }),
   });
 }

@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { SearchContext } from './useSearch';
 import type { SearchParams } from './types';
 
 const LS_KEY = 'search_params';
@@ -11,6 +12,8 @@ function tomorrow() {
 }
 
 const DEFAULT_PARAMS: SearchParams = {
+  hotelQuery: 'Moscow',
+  propertyType: '',
   checkIn:  today(),
   checkOut: tomorrow(),
   adults:   2,
@@ -20,20 +23,13 @@ const DEFAULT_PARAMS: SearchParams = {
 function readFromStorage(): SearchParams {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return { ...DEFAULT_PARAMS, ...JSON.parse(raw) };
+    if (raw) {
+      const stored = JSON.parse(raw) as Partial<SearchParams>;
+      return { ...DEFAULT_PARAMS, ...stored, hotelQuery: stored.hotelQuery?.trim() || DEFAULT_PARAMS.hotelQuery };
+    }
   } catch { /* ignore */ }
   return DEFAULT_PARAMS;
 }
-
-interface SearchContextValue {
-  params: SearchParams;
-  setParams: (p: SearchParams) => void;
-}
-
-const SearchContext = createContext<SearchContextValue>({
-  params: DEFAULT_PARAMS,
-  setParams: () => {},
-});
 
 export function SearchProvider({ children }: { children: ReactNode }) {
   const [params, setParamsState] = useState<SearchParams>(readFromStorage);
@@ -48,8 +44,4 @@ export function SearchProvider({ children }: { children: ReactNode }) {
       {children}
     </SearchContext.Provider>
   );
-}
-
-export function useSearch() {
-  return useContext(SearchContext);
 }

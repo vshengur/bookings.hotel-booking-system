@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { getMyBookings } from '../api/gateway';
 import { getGuestId } from '../auth';
 import type { Booking, BookingStatus } from '../types';
@@ -34,10 +34,21 @@ export default function MyBookingsPage() {
 
   useEffect(() => {
     const guestId = getGuestId();
-    getMyBookings(guestId)
-      .then(setBookings)
-      .catch(err => setError(err instanceof Error ? err.message : 'Failed to load bookings'))
-      .finally(() => setLoading(false));
+    let sequence = 0;
+    async function refresh() {
+      const request = ++sequence;
+      try {
+        const results = await getMyBookings(guestId);
+        if (request === sequence) { setBookings(results); setError(''); }
+      } catch (err) {
+        if (request === sequence) setError(err instanceof Error ? err.message : 'Failed to load bookings');
+      } finally {
+        if (request === sequence) setLoading(false);
+      }
+    }
+    void refresh();
+    window.addEventListener('booking-history-changed', refresh);
+    return () => { sequence++; window.removeEventListener('booking-history-changed', refresh); };
   }, []);
 
   return (
@@ -56,11 +67,8 @@ export default function MyBookingsPage() {
 
       <div className="booking-list">
         {bookings.map(b => (
-          <button
-            key={b.id}
-            className="booking-card"
-            onClick={() => navigate(`/confirmation/${b.id}`)}
-          >
+          <article key={b.id} className="booking-card">
+            <Link className="booking-card-link" to={`/confirmation/${b.id}`} aria-label={`View booking ${b.id}`} />
             <div className="booking-card-body">
               <div className="booking-card-dates">
                 <span>{b.checkIn}</span>
@@ -70,16 +78,16 @@ export default function MyBookingsPage() {
               <div className="booking-card-meta">
                 <p className="booking-card-total">{b.totalPrice}</p>
                 {!!b.roomId && (
-                  <button className="room-link" onClick={e => { e.stopPropagation(); navigate(`/rooms/${b.roomId}`); }}>
+                  <Link className="room-link booking-room-link" to={`/rooms/${b.roomId}`}>
                     Room {b.roomId} →
-                  </button>
+                  </Link>
                 )}
               </div>
             </div>
             <span className={`booking-status ${STATUS_CLASS[b.status] ?? ''}`}>
               {STATUS_LABEL[b.status] ?? b.status}
             </span>
-          </button>
+          </article>
         ))}
       </div>
     </div>

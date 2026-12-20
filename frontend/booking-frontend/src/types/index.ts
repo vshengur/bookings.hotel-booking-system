@@ -1,6 +1,9 @@
 export interface Room {
   id: number;
+  hotel_id: number;
+  hotel: Hotel;
   room_number: string;
+  accommodation_type: AccommodationType;
   room_type: string;
   floor: number;
   capacity: number;
@@ -11,6 +14,37 @@ export interface Room {
   amenities: Amenity[];
   images: RoomImage[];
 }
+
+export type AccommodationType = 'room' | 'villa' | 'entire_accommodation';
+export type PropertyType = 'hotel' | 'hostel' | 'aparthotel' | 'resort' | 'guesthouse' | 'villa' | 'holiday_home' | 'cabin';
+
+export const PROPERTY_TYPE_LABEL: Record<PropertyType, string> = {
+  hotel: 'Hotel', hostel: 'Hostel', aparthotel: 'Aparthotel', resort: 'Resort',
+  guesthouse: 'Guesthouse', villa: 'Villa property', holiday_home: 'Holiday home', cabin: 'Cabins',
+};
+
+export interface Hotel {
+  id: number;
+  name: string;
+  property_type: PropertyType;
+  city: string;
+  country: string;
+  address: string;
+  images: HotelImage[];
+}
+
+export interface HotelImage {
+  id: number;
+  url: string;
+  title: string;
+  is_primary: boolean;
+}
+
+export const ACCOMMODATION_TYPE_LABEL: Record<AccommodationType, string> = {
+  room: 'Room',
+  villa: 'Villa',
+  entire_accommodation: 'Entire accommodation',
+};
 
 export interface Amenity {
   amenity_type: string;
@@ -64,11 +98,20 @@ export interface Booking {
 export interface PaymentIntentResponse {
   intentId: string;
   pspRedirectUrl: string;
+  status: string;
 }
 
 export interface SearchParams {
+  hotelQuery: string;
+  propertyType: PropertyType | '';
   checkIn: string;
   checkOut: string;
   adults: number;
   children: number;
+}
+
+export interface RoomPrice {
+  roomId: number;
+  basePrice: number;
+  currency: string;
 }

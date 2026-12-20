@@ -7,7 +7,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $bookingId = [System.Guid]::NewGuid().ToString()
-$guestId   = "00000000-0000-0000-0000-000000000001"
+if (!$env:POC_ACCESS_TOKEN) { throw 'Set POC_ACCESS_TOKEN from Google Sign in' }
+$auth = @{ Authorization = "Bearer $env:POC_ACCESS_TOKEN" }
+$guestId = (Invoke-RestMethod -Uri "$GatewayUrl/api/auth/validate-token" -Headers $auth).claims.sub
 $checkIn   = (Get-Date).AddDays(7).ToString("yyyy-MM-dd")
 $checkOut  = (Get-Date).AddDays(10).ToString("yyyy-MM-dd")
 $passed    = 0
@@ -28,6 +30,7 @@ function Step([string]$name, [scriptblock]$action) {
 function Invoke([string]$method, [string]$path, $body = $null) {
     $uri = "$GatewayUrl$path"
     $params = @{ Method = $method; Uri = $uri; ContentType = "application/json" }
+    if ($path -ne "/payment/webhook") { $params.Headers = $auth }
     if ($body) { $params.Body = ($body | ConvertTo-Json -Depth 10) }
     Invoke-RestMethod @params
 }
@@ -44,6 +47,8 @@ Step "2. Search rooms" {
     $r = Invoke GET "/api/rooms/search?checkIn=${checkIn}T00:00:00Z&checkOut=${checkOut}T00:00:00Z&adults=2&children=0"
     if ($r.rooms.Count -eq 0) { throw "No rooms returned — add seed data first (see POC_RUNBOOK.md §6)" }
     $script:roomId = $r.rooms[0].id
+    $rate = Invoke GET "/api/pricing/active" | ForEach-Object { $_ } | Where-Object roomId -eq $script:roomId | Select-Object -First 1
+    $script:price = if ($rate) { $rate.basePrice } elseif ($r.rooms[0].accommodation_type -eq 'villa') { 350 } elseif ($r.rooms[0].accommodation_type -eq 'entire_accommodation') { 200 } else { 100 }
     Write-Host "  Found room id=$($script:roomId)"
 }
 
@@ -65,7 +70,7 @@ Step "4. Create booking" {
             adults       = 2
             children     = 0
             nights       = 3
-            pricePerNight = @{ amount = 120; currency = "EUR" }
+            pricePerNight = @{ amount = $script:price; currency = "EUR" }
         })
     }
     $r = Invoke POST "/api/booking" $body
@@ -102,17 +107,22 @@ Step "6. Create payment intent" {
 
 # ── Step 7: Simulate payment success ──────────────────────────────────────
 Step "7. Simulate payment webhook (Succeeded)" {
-    Invoke POST "/payment/webhook" @{ bookingId = $bookingId; status = "Succeeded" } | Out-Null
+    if ([string]::IsNullOrWhiteSpace($env:POC_WEBHOOK_SECRET)) { throw "Set POC_WEBHOOK_SECRET to the secret configured for payment-service" }
+    $payload = @{ eventId = [Guid]::NewGuid().ToString(); bookingId = $bookingId; status = "Succeeded" } | ConvertTo-Json -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($payload)
+    $hmac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($env:POC_WEBHOOK_SECRET))
+    try { $signature = [Convert]::ToHexString($hmac.ComputeHash($bytes)) } finally { $hmac.Dispose() }
+    Invoke-RestMethod -Method POST -Uri "$GatewayUrl/payment/webhook" -ContentType 'application/json' -Headers @{ 'X-Signature' = $signature } -Body $bytes | Out-Null
 }
 
 # ── Step 8: Wait and verify booking advanced ───────────────────────────────
-Step "8. Booking advances to Reserved or Confirmed" {
+Step "8. Booking becomes Confirmed" {
     $final = @("Reserved", "Confirmed", "Failed", "Cancelled")
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 2
         $r = Invoke GET "/api/booking/$bookingId"
         Write-Host "  poll $($i+1)/30: status=$($r.status)"
-        if ($r.status -in $final) {
+        if ($r.status -in $final -and $r.status -ne "Reserved") {
             if ($r.status -in @("Failed", "Cancelled")) {
                 throw "Booking ended in failure state: $($r.status)"
             }
@@ -121,6 +131,11 @@ Step "8. Booking advances to Reserved or Confirmed" {
         }
     }
     throw "Booking did not advance after 60s. Last status: $($r.status)"
+}
+
+Step "9. Confirmed room is unavailable" {
+    $r = Invoke GET "/api/rooms/$($script:roomId)/availability?checkIn=${checkIn}T00:00:00Z&checkOut=${checkOut}T00:00:00Z"
+    if ($r.is_available) { throw "Confirmed room is unexpectedly available" }
 }
 
 # ── Summary ────────────────────────────────────────────────────────────────

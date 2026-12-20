@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getBooking, cancelBooking } from '../api/gateway';
 import PaymentTimer from '../components/PaymentTimer';
 import type { Booking, BookingStatus } from '../types';
@@ -21,6 +21,7 @@ const CANCELLABLE_STATUSES = new Set<BookingStatus>(['Created', 'Pending', 'Awai
 export default function ConfirmationPage() {
   const { bookingId } = useParams<{ bookingId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [booking, setBooking]         = useState<Booking | null>(null);
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState('');
@@ -36,13 +37,18 @@ export default function ConfirmationPage() {
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     }
 
+    let sequence = 0;
     async function fetchStatus() {
+      const request = ++sequence;
       try {
         const b = await getBooking(bookingId!);
+        if (request !== sequence) return;
+        setError('');
         setBooking(b);
         setLoading(false);
         if (!PENDING_STATUSES.has(b.status)) stopPolling();
       } catch (err: unknown) {
+        if (request !== sequence) return;
         setError(err instanceof Error ? err.message : 'Failed to load booking');
         setLoading(false);
         stopPolling();
@@ -51,7 +57,12 @@ export default function ConfirmationPage() {
 
     fetchStatus();
     pollRef.current = setInterval(fetchStatus, 2000);
-    return () => stopPolling();
+    window.addEventListener('booking-history-changed', fetchStatus);
+    return () => {
+      sequence++;
+      stopPolling();
+      window.removeEventListener('booking-history-changed', fetchStatus);
+    };
   }, [bookingId]);
 
   async function handleCancel() {
@@ -88,6 +99,7 @@ export default function ConfirmationPage() {
             <p className="status-label">
               {STATUS_LABEL[booking.status] ?? booking.status}
             </p>
+            {booking.status === 'Failed' && location.state?.paymentReason && <p className="error">{location.state.paymentReason}</p>}
             <p><strong>Booking ID:</strong> {booking.id}</p>
             <p><strong>Check-in:</strong>  {booking.checkIn}</p>
             <p><strong>Check-out:</strong> {booking.checkOut}</p>

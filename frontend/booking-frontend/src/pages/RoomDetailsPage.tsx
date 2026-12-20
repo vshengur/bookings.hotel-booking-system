@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getRoom, checkRoomAvailability, getMyBookings } from '../api/gateway';
-import { useSearch } from '../SearchContext';
+import { useSearch } from '../useSearch';
 import { getGuestId, isAuthenticated } from '../auth';
-import type { Booking, BookingStatus, Room } from '../types';
+import { ACCOMMODATION_TYPE_LABEL, type Booking, type BookingStatus, type Room } from '../types';
 
 const FINAL_STATUSES = new Set<BookingStatus>(['Cancelled', 'Failed', 'Expired']);
 
@@ -71,7 +71,7 @@ export default function RoomDetailsPage() {
 
   if (loading) return <div className="page"><p className="hint">Loading…</p></div>;
   if (error)   return <div className="page"><p className="error">{error}</p></div>;
-  if (!room)   return <div className="page"><p>Room not found.</p></div>;
+  if (!room)   return <div className="page"><p>Accommodation not found.</p></div>;
 
   const images   = room.images ?? [];
   const amenities = room.amenities ?? [];
@@ -84,6 +84,7 @@ export default function RoomDetailsPage() {
       {/* ── Image gallery ── */}
       {images.length > 0 && (
         <div className="room-gallery">
+          <h2>Accommodation photos</h2>
           <button className="room-hero-btn" onClick={() => setLightbox(activeImg)}>
             <img
               className="room-hero"
@@ -131,7 +132,8 @@ export default function RoomDetailsPage() {
         </dialog>
       )}
 
-      <h1>{room.room_type} — Room {room.room_number}</h1>
+      <p className="hotel-name">{room.hotel?.name ?? 'Hotel'} · {room.hotel?.city}{room.hotel?.address ? ` · ${room.hotel.address}` : ''}</p>
+      <h1>{ACCOMMODATION_TYPE_LABEL[room.accommodation_type ?? 'room']} {room.room_number} · {room.room_type}</h1>
       <p className="room-meta">
         Floor {room.floor} · {room.capacity} guests · {room.bed_type} · {room.size} m²
       </p>
@@ -149,7 +151,7 @@ export default function RoomDetailsPage() {
       {/* ── Existing user bookings for this room ── */}
       {userBookings.length > 0 && (
         <div className="room-existing-bookings">
-          <h3>Your active bookings for this room</h3>
+          <h3>Your active bookings for this accommodation</h3>
           {userBookings.map(b => (
             <div key={b.id} className="room-booking-item">
               <span>{b.checkIn} → {b.checkOut}</span>
@@ -173,7 +175,7 @@ export default function RoomDetailsPage() {
           {params.children > 0 && `, ${params.children} child${params.children === 1 ? '' : 'ren'}`}
         </p>
         {available === false && (
-          <p className="error">This room is not available for the selected dates.</p>
+          <p className="error">This accommodation is not available for the selected dates.</p>
         )}
       </div>
 
@@ -182,7 +184,7 @@ export default function RoomDetailsPage() {
         disabled={available === false}
         onClick={() => navigate('/booking', { state: { room } })}
       >
-        {available === false ? 'Not available' : 'Book this room'}
+        {available === false ? 'Not available' : 'Book this accommodation'}
       </button>
     </div>
   );
