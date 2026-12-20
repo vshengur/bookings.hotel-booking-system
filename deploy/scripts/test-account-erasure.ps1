@@ -1,0 +1,124 @@
+#Requires -Version 7.4
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
+    [ValidatePattern('^[\w.-]+$')][string]$PaymentTag = $Tag
+)
+# Standalone disposable services. No exposed ports, existing secrets, accounts or volumes.
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$network = 'erasure-' + [guid]::NewGuid().ToString('N')
+$containers = [Collections.Generic.List[string]]::new()
+$password = [guid]::NewGuid().ToString('N')
+$key = [guid]::NewGuid().ToString('N')
+$jwt = [guid]::NewGuid().ToString('N')
+$owner = [guid]::NewGuid()
+$booking = [guid]::NewGuid()
+function Start-ErasureFixture([string]$AliasName, [string[]]$Options) {
+    $id = docker run --pull never -d --network $network --network-alias $AliasName @Options
+    $containers.Add($id)
+    return $id
+}
+function Invoke-TestSql([string]$Database, [string]$Query) {
+    $Query | docker exec -i $pg psql -XqAt -U postgres -v ON_ERROR_STOP=1 -d $Database
+}
+function Wait-ErasureFixture([string]$Name, [scriptblock]$Test) {
+    $deadline = [datetime]::UtcNow.AddSeconds(90)
+    do {
+        if (& $Test) { return }
+        Start-Sleep -Milliseconds 600
+    } while ([datetime]::UtcNow -lt $deadline)
+    throw "Timeout waiting for $Name"
+}
+function ConvertTo-TestBase64Url([byte[]]$Bytes) {
+    [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+}
+function Test-ErasureRequest([string]$Method,[string]$Path,[int]$Expected,[string]$Body='') {
+    $request = "$Method $Path HTTP/1.1`r`nHost: auth-service`r`nConnection: close`r`nAuthorization: Bearer $token`r`nContent-Type: application/json`r`nContent-Length: $($Body.Length)`r`n`r`n$Body"
+    # Only the status line leaves the fixture. The ephemeral token travels over stdin.
+    $line = $request | docker exec -i $pg bash -c 'exec 3<>/dev/tcp/auth-service/8080; cat >&3; head -1 <&3'
+    if ($line -notlike "HTTP/1.1 $Expected *") { throw "Expected $Expected, received $line" }
+    Write-Host "PASS $Method $Path $Expected"
+}
+
+$networkId = docker network create --internal $network
+try {
+    $pg = Start-ErasureFixture postgres @('-e',"POSTGRES_PASSWORD=$password",'postgres:16-alpine')
+    $null = Start-ErasureFixture mongodb @('mongo:6')
+    $broker = Start-ErasureFixture rabbitmq @('-e','RABBITMQ_DEFAULT_USER=booking','-e',"RABBITMQ_DEFAULT_PASS=$password",'rabbitmq:4.1-management')
+    Wait-ErasureFixture 'PostgreSQL' {
+        try { docker exec $pg pg_isready -h 127.0.0.1 -U postgres -q; return $true } catch { return $false }
+    }
+    foreach ($database in 'auth_test','guests','notifications','payment') {
+        Invoke-TestSql postgres "CREATE DATABASE $database"
+    }
+    $profileKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    Invoke-TestSql guests (Get-Content "$PSScriptRoot/../../services/guest-service/migrations/001_guests.sql" -Raw)
+    Invoke-TestSql guests "INSERT INTO guests(id,first_name,last_name,email,created_at,updated_at) VALUES ('$owner','Test','Guest','test@example.invalid',now(),now())"
+    $null = Start-ErasureFixture guest-service @('-e',"GUEST_DATABASE_URL=postgres://postgres:${password}@postgres:5432/guests?sslmode=disable",
+        '-e',"GUEST_PROFILE_KEY=$profileKey",'-e',"GUEST_SERVICE_KEY=$key","hotel-booking/guest-service:$Tag")
+    $null = Start-ErasureFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
+        '-e',"DB_PASSWORD=$password",'-e',"JWT_SECRET=$jwt","hotel-booking/auth-service:$Tag")
+    Wait-ErasureFixture 'auth schema' { (Invoke-TestSql auth_test "SELECT to_regclass('users') IS NOT NULL") -eq 't' }
+    Wait-ErasureFixture 'auth listener' {
+        try { docker exec $pg wget -qO- http://auth-service:8080/health *> $null; return $true } catch { return $false }
+    }
+    Invoke-TestSql auth_test "INSERT INTO users(user_id,email,role) VALUES ('$owner','test@example.invalid','')"
+    $claims = @{sub="$owner";email='test@example.invalid';role='';exp=[DateTimeOffset]::UtcNow.AddMinutes(10).ToUnixTimeSeconds()} | ConvertTo-Json -Compress
+    $header = ConvertTo-TestBase64Url ([Text.Encoding]::UTF8.GetBytes('{"alg":"HS256","typ":"JWT"}'))
+    $unsigned = $header + '.' + (ConvertTo-TestBase64Url ([Text.Encoding]::UTF8.GetBytes($claims)))
+    $signature = [Security.Cryptography.HMACSHA256]::HashData([Text.Encoding]::UTF8.GetBytes($jwt),[Text.Encoding]::UTF8.GetBytes($unsigned))
+    $token = $unsigned + '.' + (ConvertTo-TestBase64Url $signature)
+    Test-ErasureRequest GET /validate-token 200
+    Wait-ErasureFixture 'RabbitMQ' {
+        try { docker exec $broker rabbitmq-diagnostics -q check_running *> $null; return $true } catch { return $false }
+    }
+    $connection = "Host=postgres;Username=postgres;Password=$password;Database="
+    $options = @('-e','RabbitMq__Host=rabbitmq','-e','RabbitMq__Username=booking','-e',"RabbitMq__Password=$password",
+        '-e',"BOOKING_SERVICE_KEY=$key",'-e',"GUEST_SERVICE_KEY=$key")
+    $null = Start-ErasureFixture bookings-service ($options + @('-e',"ConnectionStrings__Postgres=${connection}postgres",
+        '-e','ConnectionStrings__Mongo=mongodb://mongodb','-e','PaymentService__Url=http://payment-service:80',
+        '-e','ASPNETCORE_URLS=http://+:80',"hotel-booking/bookings-service:$Tag"))
+    $null = Start-ErasureFixture payment-service ($options + @('-e',"ConnectionStrings__Db=${connection}payment",
+        '-e','ASPNETCORE_URLS=http://+:80',"hotel-booking/payment-service:$PaymentTag"))
+    $inbox = Start-ErasureFixture notification-service ($options + @('-e',"ConnectionStrings__Postgres=${connection}notifications",
+        '-e','ASPNETCORE_URLS=http://+:8080',"hotel-booking/notification-service:$Tag"))
+    Wait-ErasureFixture 'service listeners' {
+        try {
+            docker exec $pg bash -ec 'for p in bookings-service/80 payment-service/80 notification-service/8080 guest-service/8080; do : >/dev/tcp/$p; done' 2>$null
+            return $true
+        } catch { return $false }
+    }
+    Invoke-TestSql postgres "INSERT INTO bookings (id,guest_id,check_in_date,check_out_date,created_at_utc,status)
+        VALUES ('$booking','$owner',current_date+2,current_date+3,now(),'Confirmed')"
+    Invoke-TestSql payment "INSERT INTO payment_intents (id,booking_id,amount,currency,status,created_at) VALUES (gen_random_uuid(),'$booking',1234,'EUR','succeeded',now())"
+    Invoke-TestSql notifications "INSERT INTO booking_notifications (id,booking_id,guest_id,status,check_in,check_out,created_at)
+        VALUES (gen_random_uuid(),'$booking','$owner','Confirmed',current_date+2,current_date+3,now())"
+    $body = '{"confirm":"DELETE"}'
+    Test-ErasureRequest DELETE /me 409 $body
+    Invoke-TestSql postgres "UPDATE bookings SET status='Cancelled' WHERE id='$booking'"
+    Test-ErasureRequest DELETE /me 409 $body
+    if ((Invoke-TestSql postgres "SELECT count(*) FROM bookings WHERE guest_id='$owner'") -ne '1') { throw 'Unexpected early unlink' }
+    Invoke-TestSql payment "UPDATE payment_intents SET status='refunded' WHERE booking_id='$booking'"
+    docker stop -t 5 $inbox | Out-Null
+    Test-ErasureRequest DELETE /me 503 $body
+    Test-ErasureRequest GET /validate-token 200
+    docker start $inbox | Out-Null
+    Wait-ErasureFixture 'notification restart' {
+        try { docker exec $pg wget -qO- http://notification-service:8080/health *> $null; return $true } catch { return $false }
+    }
+    Test-ErasureRequest DELETE /me 204 $body
+    Test-ErasureRequest GET /validate-token 401
+    foreach ($item in @(
+        @{db='auth_test';sql="SELECT count(*) FROM users WHERE user_id='$owner'";want='0'},
+        @{db='guests';sql="SELECT count(*) FROM guests WHERE id='$owner'";want='0'},
+        @{db='notifications';sql="SELECT count(*) FROM booking_notifications WHERE guest_id='$owner'";want='0'},
+        @{db='postgres';sql="SELECT count(*) FROM bookings WHERE id='$booking' AND guest_id<>'$owner' AND status='Cancelled'";want='1'},
+        @{db='payment';sql="SELECT count(*) FROM payment_intents WHERE booking_id='$booking' AND amount=1234 AND status='refunded'";want='1'}
+    )) {
+        if ((Invoke-TestSql $item.db $item.sql) -ne $item.want) { throw "Unexpected final state in $($item.db)" }
+    }
+    Write-Host 'PASS erasure after retry, session revoked, profile and inbox removed, booking unlinked and refund retained.'
+} finally {
+    foreach ($container in $containers) { docker rm -fv $container | Out-Null }
+    docker network rm $networkId | Out-Null
+}

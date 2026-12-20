@@ -82,6 +82,16 @@ jobs:
           docker pull rabbitmq:4.1-management
           ./deploy/scripts/test-inventory-recovery.ps1 -BookingsTag $env:GITHUB_SHA -RoomTag $env:GITHUB_SHA
 
+      - name: Check account erasure across disposable services
+        if: matrix.name == 'bookings-service'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker build -t "hotel-booking/auth-service:$env:GITHUB_SHA" services/auth-service
+          docker build -t "hotel-booking/payment-service:$env:GITHUB_SHA" -f services/payment-service/src/PaymentService.API/Dockerfile .
+          ./deploy/scripts/test-account-erasure.ps1 -Tag $env:GITHUB_SHA
+
   bookings-service:
     runs-on: ubuntu-latest
     steps:
