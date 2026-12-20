@@ -21,10 +21,10 @@ export default function DeleteAccount({ owner }: { owner: string }) {
     try {
       const result = await deleteAccount(owner, confirmation);
       if (token !== getToken() || getUserInfo()?.sub !== owner) return;
-      if (result === 'deleted') {
+      if (result === 'deleted' || result === 'pending') {
         dialog.current?.close();
         logout();
-        navigate('/', { replace: true, state: { accountDeleted: true } });
+        navigate('/', { replace: true, state: { accountDeleted: result === 'deleted', deletionPending: result === 'pending' } });
         return;
       }
       setError(result === 'active_booking'
@@ -33,9 +33,9 @@ export default function DeleteAccount({ owner }: { owner: string }) {
         ? 'A payment or refund needs to be settled. Check My bookings before trying again.'
         : result === 'session'
         ? 'Your session is no longer valid. Sign out to continue.'
-        : 'Deletion could not be confirmed. Some steps may have finished. Retry to complete the request.');
+        : 'We couldn’t confirm deletion. If your account is still active in a few minutes, try again.');
     } catch {
-      setError('Deletion could not be confirmed. Check your connection and retry.');
+      setError('We lost the connection. Deletion may still finish. Check your account before trying again.');
     } finally { setBusy(false); }
   }
 

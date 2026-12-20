@@ -71,6 +71,7 @@ export async function deleteAccount(owner: string, confirmation: string) {
     body: JSON.stringify({ confirm: confirmation }),
   });
   if (response.status === 204) return 'deleted';
+  if (response.status === 202) return 'pending';
   if (response.status === 401) return 'session';
   if (response.status === 409) {
     const { code } = await response.json();

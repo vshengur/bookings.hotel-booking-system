@@ -41,7 +41,7 @@ func TestProfilePreview(t *testing.T) {
 	}
 	accounts := map[string]session{}
 	tokens := map[string]string{}
-	for path, name := range map[string]string{"/first": "Ada Example", "/second": "Sam"} {
+	for path, name := range map[string]string{"/first": "Ada Example", "/second": "Sam", "/pending": "Terry Example"} {
 		account := session{identity{Subject: uuid.NewString(), Email: path[1:] + "@guest.test", Expires: time.Now().Unix() + 900, Role: "guest"}, name}
 		data, _ := json.Marshal(account)
 		token := "fixture." + base64.RawURLEncoding.EncodeToString(data) + ".local"
@@ -74,6 +74,10 @@ func TestProfilePreview(t *testing.T) {
 		if account.Name == "Ada Example" {
 			w.WriteHeader(409)
 			w.Write([]byte(`{"code":"active_booking"}`))
+			return
+		}
+		if account.Name == "Terry Example" {
+			w.WriteHeader(202)
 			return
 		}
 		if err := profiles.erase(r.Context(), uuid.MustParse(account.Subject)); err != nil {
@@ -109,7 +113,7 @@ func TestProfilePreview(t *testing.T) {
 	preview.Listener = listener
 	preview.Start()
 	defer preview.Close()
-	t.Logf("Open %s/first and %s/second. Preview stops after ten minutes.", preview.URL, preview.URL)
+	t.Logf("Open %s/first, %s/second and %s/pending. Preview stops after ten minutes.", preview.URL, preview.URL, preview.URL)
 	deadline := time.Now().Add(10 * time.Minute)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(marker); err != nil {

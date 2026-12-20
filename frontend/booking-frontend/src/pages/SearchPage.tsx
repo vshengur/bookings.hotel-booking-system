@@ -121,6 +121,7 @@ export default function SearchPage() {
   </nav>;
 
   return <div className="page search-page">
+    {state?.deletionPending && !isAuthenticated() && <p role="status" className="closed-message">You’re signed out. We’ll finish deleting your hotel account automatically.</p>}
     {state?.accountDeleted && !isAuthenticated() && <p role="status" className="closed-message">Your hotel account has been deleted. You are signed out.</p>}
     <section className="coast" aria-labelledby="search-title">
       <div className="coast-copy">
