@@ -1,6 +1,7 @@
 using AutoMapper;
 
 using Bookings.Common.ValueObjects;
+using Bookings.Guests;
 
 using BookingService.Application.Commands;
 using BookingService.Application.DTOs;
@@ -31,15 +32,18 @@ namespace BookingService.Api.Controllers
         private readonly IBookingRepository _repo;
         private readonly IMapper _mapper;
         private readonly ISender _sender;
+        private readonly IGuestDirectory _guests;
 
         public BookingController(
             IBookingRepository repo,
             ISender sender,
-            IMapper mapper)
+            IMapper mapper,
+            IGuestDirectory guests)
         {
             _repo = repo;
             _sender = sender;
             _mapper = mapper;
+            _guests = guests;
         }
 
         private bool CanAccess(Guid owner) => User.IsInRole("admin") ||
@@ -74,12 +78,14 @@ namespace BookingService.Api.Controllers
         }
 
         [HttpGet("{id}")]
-        public async Task<ActionResult<BookingDto>> Get(Guid id)
+        public async Task<ActionResult<BookingDto>> Get(Guid id, [FromQuery] bool includeContact = false)
         {
-            var booking = await _repo.GetAsync(id);
-            return booking is not null && CanAccess(booking.GuestId)
-                ? Ok(_mapper.Map<BookingDto>(booking))
-                : NotFound();
+            var booking = await _repo.GetAsync(id, HttpContext.RequestAborted);
+            if (booking is null || !CanAccess(booking.GuestId)) return NotFound();
+            var dto = _mapper.Map<BookingDto>(booking);
+            if (includeContact)
+                dto = dto with { GuestContact = await _guests.LookupAsync(booking.GuestId, HttpContext.RequestAborted) };
+            return Ok(dto);
         }
 
         [HttpPost("{id}/confirm")]

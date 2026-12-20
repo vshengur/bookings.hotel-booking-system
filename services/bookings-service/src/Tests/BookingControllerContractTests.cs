@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using AutoMapper;
 using Bookings.Common.Exceptions;
+using Bookings.Guests;
+using BookingService.Application.DTOs;
 using BookingService.Api.Controllers;
 using BookingService.Api.Middleware;
 using BookingService.Application.Commands;
@@ -33,7 +35,7 @@ public class BookingControllerContractTests
         var repo = new Mock<IBookingRepository>();
         repo.Setup(x => x.GetAsync(booking.Id, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
         var sender = new Mock<ISender>();
-        var controller = new BookingController(repo.Object, sender.Object, Mock.Of<IMapper>());
+        var controller = new BookingController(repo.Object, sender.Object, Mock.Of<IMapper>(), Mock.Of<IGuestDirectory>());
         controller.ControllerContext.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Role, "admin") }, "test")) };
         Assert.That(await controller.Confirm(booking.Id), Is.InstanceOf<NoContentResult>());
         sender.Verify(x => x.Send(It.Is<ConfirmBookingCommand>(c => c.BookingId == booking.Id), It.IsAny<CancellationToken>()), Times.Once);
@@ -49,7 +51,7 @@ public class BookingControllerContractTests
         var sender = new Mock<ISender>();
         sender.Setup(x => x.Send(It.IsAny<CancelBookingCommand>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new BusinessRuleException("Booking is already finalised"));
-        var controller = new BookingController(repo.Object, sender.Object, Mock.Of<IMapper>());
+        var controller = new BookingController(repo.Object, sender.Object, Mock.Of<IMapper>(), Mock.Of<IGuestDirectory>());
         controller.ControllerContext.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Role, "admin") }, "test")) };
         var middleware = new ExceptionHandlingMiddleware(async _ => await controller.Cancel(booking.Id, new CancelBookingRequest("again")), NullLogger<ExceptionHandlingMiddleware>.Instance);
         await using var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
@@ -66,13 +68,39 @@ public class BookingControllerContractTests
         var repo = new Mock<IBookingRepository>();
         repo.Setup(x => x.GetAsync(booking.Id, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
         var sender = new Mock<ISender>(MockBehavior.Strict);
-        var controller = new BookingController(repo.Object, sender.Object, Mock.Of<IMapper>());
+        var guests = new Mock<IGuestDirectory>(MockBehavior.Strict);
+        var controller = new BookingController(repo.Object, sender.Object, Mock.Of<IMapper>(), guests.Object);
         controller.ControllerContext.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
             new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()) }, "test")) };
         Assert.That((await controller.Get(booking.Id)).Result, Is.InstanceOf<NotFoundResult>());
+        Assert.That((await controller.Get(booking.Id, true)).Result, Is.InstanceOf<NotFoundResult>());
+        guests.VerifyNoOtherCalls();
         Assert.That(await controller.Cancel(booking.Id, null), Is.InstanceOf<NotFoundResult>());
         Assert.That(((StatusCodeResult)await controller.Confirm(booking.Id)).StatusCode, Is.EqualTo(403));
         Assert.That(((StatusCodeResult)(await controller.GetByGuest(booking.GuestId)).Result!).StatusCode, Is.EqualTo(403));
+    }
+
+    [TestCase("found")]
+    [TestCase("missing")]
+    [TestCase("unavailable")]
+    public async Task OnlyRequestedDetailsLookUpTheStoredOwner(string status)
+    {
+        var booking = NewBooking();
+        var repo = new Mock<IBookingRepository>();
+        repo.Setup(x => x.GetAsync(booking.Id, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+        var mapper = new Mock<IMapper>();
+        mapper.Setup(x => x.Map<BookingDto>(booking)).Returns(new BookingDto { Id = booking.Id });
+        var guests = new Mock<IGuestDirectory>(MockBehavior.Strict);
+        guests.Setup(x => x.LookupAsync(booking.GuestId, It.IsAny<CancellationToken>())).ReturnsAsync(status);
+        var controller = new BookingController(repo.Object, Mock.Of<ISender>(), mapper.Object, guests.Object);
+        controller.ControllerContext.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
+            new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, booking.GuestId.ToString()) }, "test")) };
+        var plain = (OkObjectResult)(await controller.Get(booking.Id)).Result!;
+        Assert.That(((BookingDto)plain.Value!).GuestContact, Is.Null);
+        guests.VerifyNoOtherCalls();
+        var details = (OkObjectResult)(await controller.Get(booking.Id, true)).Result!;
+        Assert.That(((BookingDto)details.Value!).GuestContact, Is.EqualTo(status));
+        guests.Verify(x => x.LookupAsync(booking.GuestId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static Booking NewBooking() => Booking.Create(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 2));

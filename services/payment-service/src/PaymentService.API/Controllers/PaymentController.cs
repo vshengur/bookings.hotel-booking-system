@@ -1,4 +1,5 @@
 using FluentValidation;
+using Bookings.Guests;
 
 using MassTransit;
 
@@ -25,6 +26,7 @@ public class PaymentController : ControllerBase
 {
     private readonly IPaymentIntentService _paymentIntentService;
     private readonly PaymentOutcomeService _outcomes;
+    private readonly IGuestDirectory _guests;
     private readonly PaymentDbContext _db;
     private readonly IPublishEndpoint _bus;
     private readonly PaymentServiceProviderClient _psp;
@@ -39,10 +41,12 @@ public class PaymentController : ControllerBase
         IPublishEndpoint bus,
         PaymentServiceProviderClient psp,
         IValidator<CreatePaymentIntentRequest> validator, IOptions<PspSettings> pspSettings,
-        IOptions<PaymentSettings> paymentSettings, IWebHostEnvironment environment, PaymentOutcomeService outcomes)
+        IOptions<PaymentSettings> paymentSettings, IWebHostEnvironment environment, PaymentOutcomeService outcomes,
+        IGuestDirectory guests)
     {
         _paymentIntentService = paymentIntentService;
         _outcomes = outcomes;
+        _guests = guests;
         _db = db;
         _bus = bus;
         _psp = psp;
@@ -59,7 +63,7 @@ public class PaymentController : ControllerBase
             Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(Request.Headers["X-Service-Key"].ToString()));
     }
 
-    private sealed record BookingAccess(string Status, DateTimeOffset? PaymentExpiresAt);
+    private sealed record BookingAccess(string Status, DateTimeOffset? PaymentExpiresAt, Guid GuestId);
 
     private async Task<BookingAccess?> GetBookingAccess(Guid id, CancellationToken ct)
     {
@@ -75,20 +79,26 @@ public class PaymentController : ControllerBase
     [HttpPost("intent")]
     public async Task<IActionResult> CreateIntent(
         [FromBody] CreatePaymentIntentRequest request,
-        CancellationToken ct)
+        CancellationToken ct, [FromQuery] bool includeContact = false)
     {
         // The booking saga pre-creates the intent over the internal API.
         // When the frontend calls this endpoint with just { bookingId }, return the existing intent.
         if (request.BookingId == Guid.Empty) return BadRequest("BookingId is required.");
         var internalCall = FromBookingService();
-        if (!internalCall && await GetBookingAccess(request.BookingId, ct) is null) return StatusCode(403);
+        var booking = internalCall ? null : await GetBookingAccess(request.BookingId, ct);
+        if (!internalCall && booking is null) return StatusCode(403);
         var existing = await _db.PaymentIntents
             .AsNoTracking()
             .FirstOrDefaultAsync(i => i.BookingId == request.BookingId, ct);
 
         if (existing is not null)
+        {
+            // Only the authenticated booking response can identify the guest.
+            var contact = includeContact && booking != null
+                ? await _guests.LookupAsync(booking.GuestId, ct) : null;
             return Ok(new CreatePaymentIntentResponse(
-                existing.Id, existing.BookingId, existing.Amount, existing.Currency, existing.Status));
+                existing.Id, existing.BookingId, existing.Amount, existing.Currency, existing.Status, contact));
+        }
 
         if (!internalCall) return NotFound();
         var validation = await _validator.ValidateAsync(request, ct);

@@ -24,9 +24,8 @@ other .NET services rather than inventing a new one.
 - This service also generates gRPC **server** scaffolding from `contracts/proto/payment/v1/payment.proto`
   (`GrpcServices="Server"` in the .csproj) but never calls `AddGrpc()`/maps it in
   `Program.cs`. Payment intent creation is REST-only in practice
-  (`PaymentController` / `PaymentIntentService`). Don't wire up the gRPC server without
-  first checking whether bookings-service's dead `PaymentGatewayGrpc.cs` client should be
-  revived instead of left dead — decide deliberately, don't let both paths half-exist.
+  (`PaymentController` / `PaymentIntentService`). The optional contact lookup uses
+  `common/GuestDirectory` and the owner returned by bookings-service.
 - Errors: global `API/Middleware/ExceptionHandlingMiddleware.cs` maps `FluentValidation`
   exceptions to RFC7807 `application/problem+json`. Add new exception types there, not
   per-controller.

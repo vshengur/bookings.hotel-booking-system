@@ -3,6 +3,7 @@ WORKDIR /repo
 
 # Local NuGet packages (common/packages) must be available before restore
 COPY common/packages/ ./common/packages/
+COPY common/GuestDirectory/ common/GuestDirectory/
 COPY nuget.config ./nuget.config
 COPY contracts/proto/ ./contracts/proto/
 

@@ -1,4 +1,5 @@
 using Hangfire;
+using Bookings.Guests;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -56,6 +57,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.AddHttpClient();
+builder.Services.AddGuestDirectory(builder.Configuration["GUEST_SERVICE_KEY"]);
 var app = builder.Build();
 
 app.UseSerilogRequestLogging();

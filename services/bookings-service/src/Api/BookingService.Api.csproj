@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Infrastructure\BookingService.Infrastructure.csproj" />
+    <ProjectReference Include="../../../../common/GuestDirectory/GuestDirectory.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Properties\" />

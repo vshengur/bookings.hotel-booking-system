@@ -7,4 +7,6 @@ public sealed record CreatePaymentIntentResponse(
     Guid BookingId,
     long Amount,
     string Currency,
-    string Status);
+    string Status,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? GuestContact = null);

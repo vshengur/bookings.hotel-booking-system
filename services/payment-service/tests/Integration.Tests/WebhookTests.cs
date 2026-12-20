@@ -1,4 +1,5 @@
 using System.Net;
+using Bookings.Guests;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -74,7 +75,7 @@ public class WebhookTests
             sp.GetRequiredService<PaymentDbContext>(), sp.GetRequiredService<IPublishEndpoint>(),
             sp.GetRequiredService<PaymentServiceProviderClient>(), sp.GetRequiredService<IValidator<CreatePaymentIntentRequest>>(),
             Options.Create(new PspSettings()), Options.Create(new PaymentSettings { EnablePspSimulation = true }), environment.Object,
-            sp.GetRequiredService<PaymentOutcomeService>());
+            sp.GetRequiredService<PaymentOutcomeService>(), Mock.Of<IGuestDirectory>());
         SetCaller(controller, id, "other");
         Assert.That(((StatusCodeResult)await controller.SimulatePayment(id, CancellationToken.None)).StatusCode, Is.EqualTo(403));
         foreach (var status in new[] { "Cancelled", "Failed", "Confirmed", "Expired" })
@@ -113,7 +114,7 @@ public class WebhookTests
             sp.GetRequiredService<PaymentDbContext>(), sp.GetRequiredService<IPublishEndpoint>(),
             sp.GetRequiredService<PaymentServiceProviderClient>(), sp.GetRequiredService<IValidator<CreatePaymentIntentRequest>>(),
             Options.Create(new PspSettings()), Options.Create(new PaymentSettings { EnablePspSimulation = true }), environment.Object,
-            sp.GetRequiredService<PaymentOutcomeService>());
+            sp.GetRequiredService<PaymentOutcomeService>(), Mock.Of<IGuestDirectory>());
         SetCaller(controller, id, "owner");
         var result = await controller.SimulatePayment(id, CancellationToken.None, scenario);
         if (expectedStatus is not null) Assert.That(result, Is.InstanceOf<OkResult>());

@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bookings.Guests;
+using Microsoft.AspNetCore.Hosting;
+using Moq;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +49,51 @@ public sealed class PaymentIntentApiTests
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         Assert.That((await db.PaymentIntents.SingleAsync()).Status, Is.EqualTo("cancelled"));
         Assert.That(await db.WebhookEvents.CountAsync(), Is.Zero);
+    }
+
+    private sealed class BookingDetails(Guid owner) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.That(request.RequestUri!.Query, Is.Empty, "Payment authorization must not trigger a second lookup.");
+            return Task.FromResult(request.Headers.Authorization?.Parameter == "owner"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { guestId = owner, status = "AwaitingPayment" }) }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    [TestCase("found")]
+    [TestCase("unavailable")]
+    [TestCase("missing")]
+    public async Task ContactRequiresAnAuthorizedExistingIntentAndIgnoresClientGuestId(string status)
+    {
+        var owner = Guid.NewGuid();
+        var guests = new Mock<IGuestDirectory>(MockBehavior.Strict);
+        guests.Setup(x => x.LookupAsync(owner, It.IsAny<CancellationToken>())).ReturnsAsync(status);
+        using var app = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton(guests.Object);
+            services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => new BookingDetails(owner));
+        }));
+        using var client = app.CreateClient();
+        const string url = "/payment/intent?includeContact=true";
+        var id = Guid.NewGuid();
+        var payload = new { bookingId = id, guestId = Guid.NewGuid(), amount = 100, currency = "EUR" };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "owner");
+        Assert.That((await client.PostAsJsonAsync(url, payload)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        client.DefaultRequestHeaders.Add("X-Service-Key", "integration-only");
+        Assert.That((await client.PostAsJsonAsync(url, payload)).StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+        Assert.That((await client.PostAsJsonAsync(url, payload)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        client.DefaultRequestHeaders.Remove("X-Service-Key");
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "other");
+        Assert.That((await client.PostAsJsonAsync(url, payload)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "owner");
+        Assert.That((await client.PostAsJsonAsync("/payment/intent", payload)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        guests.VerifyNoOtherCalls();
+        var result = await client.PostAsJsonAsync(url, payload);
+        Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await result.Content.ReadFromJsonAsync<CreatePaymentIntentResponse>())!.GuestContact, Is.EqualTo(status));
+        guests.Verify(x => x.LookupAsync(owner, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TearDown]

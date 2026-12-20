@@ -1,10 +1,8 @@
 # bookings-service
 
 Saga orchestrator for the booking flow. Clean Architecture: `src/Domain` → `src/Application`
-→ `src/Infrastructure` → `src/Api`, plus `src/Contracts` (generated gRPC client code) and
-`src/Tests` (xUnit — currently only 3 handler tests: Cancel/Confirm/CreateBooking. No saga
-or integration tests exist yet — be extra careful with `BookingStateMachine`, nothing
-guards regressions there but manual testing).
+→ `src/Infrastructure` → `src/Api`, plus `src/Contracts` (events) and
+`src/Tests` (NUnit). Run `deploy/scripts/test-bookings.ps1` for integration coverage.
 
 ## Where things live
 - CQRS via MediatR: `Application/Commands` + `Application/Handlers`, one handler per command.
@@ -15,9 +13,8 @@ guards regressions there but manual testing).
 - Cross-service calls: `Application/Abstractions/I*Gateway.cs` interfaces,
   `Infrastructure/Adapters/*Gateway*.cs` implementations. `RoomServiceInventoryGateway` and
   `PaymentGatewayHttp` are the ones DI actually wires up; anything under `Adapters/Simulated/`
-  is a PoC stub (`PmsGatewaySimulated`, `InventoryGatewaySimulated`). `PaymentGatewayGrpc.cs`
-  is dead code — it compiles and looks real (uses the generated `PaymentServiceClient`) but
-  DI never registers it, and payment-service doesn't host a gRPC server anyway. Always check
+  is a PoC stub (`PmsGatewaySimulated`, `InventoryGatewaySimulated`). Booking details optionally
+  resolve contact status using `common/GuestDirectory` after authorization. Check
   `Infrastructure/DependencyInjection.cs` before assuming an adapter is the one actually used.
 - Errors: don't add per-controller try/catch. `Api/Middleware/ExceptionHandlingMiddleware.cs`
   already maps `BusinessRuleException` → 4xx, `DbUpdateConcurrencyException` → 409, etc. — add

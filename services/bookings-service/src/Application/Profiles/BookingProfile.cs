@@ -14,6 +14,7 @@ public class BookingProfile : Profile
     public BookingProfile()
     {
         CreateMap<Booking, BookingDto>()
+            .ForMember(d => d.GuestContact, opt => opt.Ignore())
             .ForMember(d => d.RoomId, opt => opt.MapFrom(s => s.Items.Select(i => i.RoomId).FirstOrDefault()))
             .ForMember(d => d.CheckIn, opt => opt.MapFrom(s => s.CheckInDate))
             .ForMember(d => d.CheckOut, opt => opt.MapFrom(s => s.CheckOutDate))

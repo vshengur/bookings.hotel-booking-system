@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using BookingService.Application;
+using Bookings.Guests;
 using BookingService.Infrastructure;
 using BookingService.Infrastructure.Config;
 using BookingService.Infrastructure.Persistence;
@@ -58,6 +59,7 @@ builder.Services
 
 // Validate booking requests through auth-service
 builder.Services.AddHttpClient();
+builder.Services.AddGuestDirectory(builder.Configuration["GUEST_SERVICE_KEY"]);
 // Controllers
 builder.Services.AddControllers()
     .AddJsonOptions(o =>

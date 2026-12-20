@@ -18,8 +18,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 using MongoDB.Driver;
 
-using PaymentService.Contracts.Grpc.V1;
-
 using System;
 
 namespace BookingService.Infrastructure;
