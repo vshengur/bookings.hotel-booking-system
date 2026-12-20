@@ -62,6 +62,7 @@ public static class DependencyInjection
 
         // DbContext + репозиторий
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<GuestErasure>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddHostedService<Jobs.InventoryRecoveryWorker>();
 

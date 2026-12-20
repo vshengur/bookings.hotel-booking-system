@@ -8,6 +8,7 @@ using Bookings.Common.ValueObjects;
 using BookingService.Application;
 using BookingService.Application.Abstractions;
 using BookingService.Application.Commands;
+using BookingService.Application.DTOs;
 using BookingService.Application.Interfaces;
 using BookingService.Domain.Aggregates.Booking;
 using BookingService.Infrastructure.Adapters;
@@ -103,6 +104,66 @@ public class BookingTransitionRecoveryTests
         var empty = await repo.GetHistoryAsync(Guid.NewGuid(), today, 1, 20, default);
         Assert.That(empty.Summary.TotalBookings, Is.Zero);
         Assert.That(empty.Summary.ConfirmedTotals, Is.Empty);
+    }
+
+    [Test]
+    public async Task ClosureRequiresSettledStaysAndPreventsLateCreation()
+    {
+        await using var host = BuildHost(Mock.Of<IInventoryGateway>());
+        await using var scope = host.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        await db.Database.MigrateAsync();
+        var today = new DateOnly(2030, 7, 12);
+        var owner = Guid.NewGuid();
+        var stranger = Guid.NewGuid();
+        Booking Seed(Guid guest)
+        {
+            var booking = Booking.Create(Guid.NewGuid(), guest, today.AddDays(-2), today);
+            booking.MarkAwaitingPayment();
+            db.Bookings.Add(booking);
+            return booking;
+        }
+        var stay = Seed(owner);
+        var cancelled = Seed(owner);
+        cancelled.MarkCancelled("changed plans");
+        var other = Seed(stranger);
+        await db.SaveChangesAsync();
+        var spending = new Mock<IGuestSpending>(MockBehavior.Strict);
+        var erasure = new GuestErasure(db, spending.Object);
+        Task<ClosureResult> Close() => erasure.CloseAsync(owner, today, default);
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.ActiveBooking));
+        stay.MarkReserved();
+        stay.MarkConfirmed();
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.That(await erasure.CloseAsync(owner, today.AddDays(-1), default), Is.EqualTo(ClosureResult.ActiveBooking));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO pending_inventory_transitions(booking_id,target) VALUES ({stay.Id},'Cancelled')");
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.ActiveBooking));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"DELETE FROM pending_inventory_transitions WHERE booking_id={stay.Id}");
+        var paid = new ExportPayment(stay.Id, 100, "EUR", "succeeded", DateTime.UtcNow);
+        spending.SetupSequence(p => p.GetPaymentsAsync(It.IsAny<Guid[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((System.Collections.Generic.IReadOnlyList<ExportPayment>)null)
+            .ReturnsAsync([])
+            .ReturnsAsync([paid, paid with { BookingId = cancelled.Id }])
+            .ReturnsAsync([paid, paid with { BookingId = cancelled.Id, Status = "refunded" }])
+            .ReturnsAsync([]);
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.Unavailable));
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.UnsettledPayment));
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.UnsettledPayment));
+        Assert.That(await db.Bookings.CountAsync(b => b.GuestId == owner), Is.EqualTo(2));
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.Complete));
+        Assert.That(await Close(), Is.EqualTo(ClosureResult.Complete));
+        var owners = await db.Bookings.Where(b => b.Id == stay.Id || b.Id == cancelled.Id)
+            .Select(b => b.GuestId).Distinct().ToArrayAsync();
+        Assert.That(owners, Has.Length.EqualTo(2));
+        Assert.That(owners, Does.Not.Contain(owner));
+        Assert.That(await db.Bookings.AnyAsync(b => b.Id == other.Id && b.GuestId == stranger), Is.True);
+        var create = new CreateBookingCommand(Guid.NewGuid(), owner, today, today.AddDays(1),
+            [new CreateBookingItem(101, 1, 0, 1, new Money(100, "EUR"))], null);
+        Assert.ThrowsAsync<BusinessRuleException>(() => new BookingCreationBehavior(db).Handle(create,
+            _ => throw new AssertionException("Closed account reached inventory"), default));
     }
 
     [Test]

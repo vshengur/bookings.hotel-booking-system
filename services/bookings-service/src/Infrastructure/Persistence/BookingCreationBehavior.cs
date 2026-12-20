@@ -16,6 +16,8 @@ public sealed class BookingCreationBehavior(BookingDbContext db)
         // before acquiring inventory, including compensation on a failed save.
         await using var transaction = db.Database.CurrentTransaction == null
             ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (!await GuestErasure.LockForCreationAsync(db, request.GuestId, ct))
+            throw new BusinessRuleException("Guest account is closed.");
         var id = request.BookingId;
         var acquired = await db.Database.SqlQuery<bool>($"""
             SELECT pg_try_advisory_xact_lock(hashtextextended({id}::text, 0)) AS "Value"
