@@ -1,0 +1,204 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, poc-roadmap-sync]
+  pull_request:
+    branches: [main, poc-roadmap-sync]
+
+permissions:
+  contents: read
+
+# The SDK builds all services. The net9.0 test processes also need the 9.x runtime.
+env:
+  DOTNET_VERSION: "10.0.x"
+  GO_VERSION: "stable" # go-arch-lint needs Go >= 1.25 to build
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/booking-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/booking-frontend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run build
+        env:
+          VITE_GATEWAY_URL: ""
+
+  local-chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Verify chart, per-service overrides and local release scripts
+        shell: pwsh
+        run: ./deploy/scripts/stage-local-chart.ps1 -CheckOnly
+
+  container-images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: auth-service, context: services/auth-service, file: services/auth-service/Dockerfile }
+          - { name: room-service, context: services/room-service, file: services/room-service/Dockerfile }
+          - { name: guest-service, context: services/guest-service, file: services/guest-service/Dockerfile }
+          - { name: pricing-service, context: services/pricing-service, file: services/pricing-service/Dockerfile }
+          - { name: notification-service, context: ., file: services/notification-service/Dockerfile }
+          - { name: bookings-service, context: ., file: services/bookings-service/Dockerfile }
+          - { name: payment-service, context: ., file: services/payment-service/src/PaymentService.API/Dockerfile }
+          - { name: booking-frontend, context: frontend/booking-frontend, file: frontend/booking-frontend/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build without publishing
+        run: docker build --file "${{ matrix.file }}" --tag "hotel-booking/${{ matrix.name }}:$GITHUB_SHA" "${{ matrix.context }}"
+
+      - name: Check inventory and notifications after forced restarts
+        if: matrix.name == 'bookings-service'
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker build --tag "hotel-booking/room-service:$env:GITHUB_SHA" services/room-service
+          docker build --tag "hotel-booking/guest-service:$env:GITHUB_SHA" services/guest-service
+          docker build -t "hotel-booking/notification-service:$env:GITHUB_SHA" -f services/notification-service/Dockerfile .
+          docker pull axllent/mailpit:v1.27.8
+          docker pull postgres:16-alpine
+          docker pull mongo:6
+          docker pull rabbitmq:4.1-management
+          ./deploy/scripts/test-inventory-recovery.ps1 -BookingsTag $env:GITHUB_SHA -RoomTag $env:GITHUB_SHA
+
+  bookings-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            ${{ env.DOTNET_VERSION }}
+      - name: Booking and architecture tests with disposable PostgreSQL, MongoDB and RabbitMQ
+        shell: pwsh
+        run: ./deploy/scripts/test-bookings.ps1
+
+  payment-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            ${{ env.DOTNET_VERSION }}
+      - name: Build & test
+        working-directory: services/payment-service
+        run: |
+          dotnet restore payment-service.sln
+          dotnet build payment-service.sln --no-restore --configuration Release
+          dotnet test payment-service.sln --no-build --configuration Release
+      - name: Architecture tests
+        run: dotnet test quality/arch-tests/PaymentService.ArchTests/PaymentService.ArchTests.csproj
+
+  pricing-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Build
+        working-directory: services/pricing-service/PricingService
+        run: |
+          dotnet restore PricingService.csproj
+          dotnet build PricingService.csproj --no-restore --configuration Release
+      - name: Test pricing rules
+        run: dotnet test services/pricing-service/tests/PricingService.Tests/PricingService.Tests.csproj --configuration Release
+
+  auth-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build, vet, test
+        working-directory: services/auth-service
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...
+      - name: Install go-arch-lint
+        run: go install github.com/fe3dback/go-arch-lint@latest
+      - name: Architecture lint
+        working-directory: services/auth-service
+        run: go-arch-lint check --project-path . --arch-file .go-arch-lint.yml
+
+  room-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build, vet, test
+        working-directory: services/room-service
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...
+      - name: Install go-arch-lint
+        run: go install github.com/fe3dback/go-arch-lint@latest
+      - name: Architecture lint
+        working-directory: services/room-service
+        run: go-arch-lint check --project-path . --arch-file .go-arch-lint.yml
+
+  guest-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: services/guest-service/go.sum
+      - name: Vet and test guest profiles with disposable PostgreSQL
+        shell: pwsh
+        run: ./deploy/scripts/test-guest.ps1
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bufbuild/buf-setup-action@v1
+      - uses: bufbuild/buf-lint-action@v1
+        with:
+          input: contracts/proto
+
+  # Single required status for branch protection — add this one check instead of every
+  # job above individually, so a new service/job doesn't silently stop being enforced.
+  ci-required:
+    if: always()
+    needs: [bookings-service, payment-service, pricing-service, auth-service, room-service, guest-service, contracts, frontend, local-chart, container-images]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all jobs succeeded
+        run: |
+          if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" == "true" ]]; then
+            echo "One or more required jobs failed."
+            exit 1
+          fi
