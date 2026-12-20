@@ -79,9 +79,8 @@ app.Use(async (ctx, next) =>
     var identity = new ClaimsIdentity(new[] {
         new Claim(ClaimTypes.NameIdentifier, owner.ToString()), new Claim("exp", exp.GetRawText())
     }, "auth-service");
-    if (claims.TryGetProperty("role", out var role) && role.ValueKind == JsonValueKind.String &&
-        role.GetString() == "admin")
-        identity.AddClaim(new Claim(ClaimTypes.Role, "admin"));
+    if (claims.TryGetProperty("role", out var role) && role.ValueKind == JsonValueKind.String)
+        identity.AddClaim(new Claim(ClaimTypes.Role, role.GetString()!));
     ctx.User = new ClaimsPrincipal(identity);
     await next();
 });

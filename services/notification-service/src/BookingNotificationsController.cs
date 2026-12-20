@@ -33,6 +33,16 @@ public sealed class BookingNotificationsController(BookingInbox inbox) : Control
         return NoContent();
     }
 
+    [HttpDelete("/internal/guests/me")]
+    public async Task<IActionResult> Erase(CancellationToken ct)
+    {
+        if (!TryOwner(out var owner)) return Unauthorized();
+        if (User.FindFirstValue(ClaimTypes.Role) is not ("" or "guest")) return StatusCode(403);
+        if (Request.QueryString.HasValue || Request.Headers["X-Confirm-Erasure"] != "DELETE") return BadRequest();
+        await inbox.EraseAsync(owner, ct);
+        return NoContent();
+    }
+
     [HttpGet("/internal/guests/me/notifications")]
     public async Task<IActionResult> Export(CancellationToken ct)
     {

@@ -83,6 +83,8 @@ func respond(c *gin.Context, guest Guest, err error, success int) {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.Status(404)
+	case errors.Is(err, closed):
+		c.Status(410)
 	case errors.Is(err, conflict):
 		c.Status(409)
 	case err != nil:
@@ -148,6 +150,23 @@ func (a *api) router() *gin.Engine {
 		c.Next()
 		requests.WithLabelValues(c.FullPath(), c.Request.Method, http.StatusText(c.Writer.Status())).Inc()
 	}, a.authenticate)
+	router.DELETE("/internal/guests/me", a.authenticate, func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		role := c.MustGet("identity").(identity).Role
+		if role != "" && role != "guest" {
+			c.Status(403)
+			return
+		}
+		if c.Request.URL.RawQuery != "" || c.GetHeader("X-Confirm-Erasure") != "DELETE" {
+			c.Status(400)
+			return
+		}
+		if err := a.profiles.erase(c.Request.Context(), c.MustGet("owner").(uuid.UUID)); err != nil {
+			c.Status(503)
+			return
+		}
+		c.Status(204)
+	})
 	group.POST("", a.write)
 	group.GET("/me", a.read)
 	group.GET("/me/export", a.export)

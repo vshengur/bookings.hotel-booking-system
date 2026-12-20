@@ -29,6 +29,23 @@ type storedGuest struct {
 func (storedGuest) TableName() string { return "guests" }
 
 var conflict = errors.New("profile already exists")
+var closed = errors.New("guest account closed")
+
+func lockSubject(tx *gorm.DB, id uuid.UUID) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?::text,1))", id.String()).Error
+}
+
+func (s store) erase(ctx context.Context, id uuid.UUID) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockSubject(tx, id); err != nil {
+			return err
+		}
+		if err := tx.Exec("INSERT INTO closed_guests VALUES (sha256(uuid_send(?::uuid))) ON CONFLICT DO NOTHING", id).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&storedGuest{}, "id = ?", id).Error
+	})
+}
 
 func profileCipher(encoded string) (cipher.AEAD, error) {
 	key, err := hex.DecodeString(encoded)
@@ -84,15 +101,27 @@ func (s store) create(ctx context.Context, g *Guest) error {
 	if err != nil {
 		return err
 	}
-	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}, clause.Returning{}).Create(&row)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return conflict
-	}
-	g.CreatedAt, g.UpdatedAt = row.CreatedAt, row.UpdatedAt
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockSubject(tx, g.ID); err != nil {
+			return err
+		}
+		var erased bool
+		if err := tx.Raw("SELECT EXISTS (SELECT FROM closed_guests WHERE subject_hash=sha256(uuid_send(?::uuid)))", g.ID).Scan(&erased).Error; err != nil {
+			return err
+		}
+		if erased {
+			return closed
+		}
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}, clause.Returning{}).Create(&row)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return conflict
+		}
+		g.CreatedAt, g.UpdatedAt = row.CreatedAt, row.UpdatedAt
+		return nil
+	})
 }
 
 func (s store) update(ctx context.Context, g *Guest) error {

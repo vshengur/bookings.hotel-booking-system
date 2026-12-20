@@ -1,5 +1,15 @@
 -- Serialize concurrent first starts. All schema changes run in one transaction.
 SELECT pg_advisory_xact_lock(701299845);
+-- Prevent delayed deliveries and in-flight preference writes from reviving an erased account.
+CREATE TABLE IF NOT EXISTS closed_guests (subject_hash bytea PRIMARY KEY);
+CREATE OR REPLACE FUNCTION guard_closed_guest() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended(NEW.guest_id::text, 1));
+    IF EXISTS (SELECT FROM closed_guests WHERE subject_hash = sha256(uuid_send(NEW.guest_id))) THEN
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END $$;
 CREATE TABLE IF NOT EXISTS booking_notifications (
     id uuid PRIMARY KEY,
     booking_id uuid NOT NULL,
@@ -26,6 +36,10 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     guest_id uuid PRIMARY KEY,
     email_enabled boolean NOT NULL
 );
+CREATE OR REPLACE TRIGGER skip_closed_notices BEFORE INSERT ON booking_notifications
+    FOR EACH ROW EXECUTE FUNCTION guard_closed_guest();
+CREATE OR REPLACE TRIGGER skip_closed_preferences BEFORE INSERT ON notification_preferences
+    FOR EACH ROW EXECUTE FUNCTION guard_closed_guest();
 CREATE TABLE IF NOT EXISTS email_outbox (
     notice_id uuid PRIMARY KEY REFERENCES booking_notifications(id),
     attempts integer NOT NULL DEFAULT 0,

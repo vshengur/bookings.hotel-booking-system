@@ -102,6 +102,9 @@ func TestProfile(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		req.Header.Set("X-Role", "admin")
+		if method == "DELETE" && body == "" {
+			req.Header.Set("X-Confirm-Erasure", "DELETE")
+		}
 		req.Header.Set("X-Service-Key", a.serviceKey)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -230,6 +233,21 @@ func TestProfile(t *testing.T) {
 	if strings.Contains(check(200, "GET", me, "owner", ""), "twin") {
 		t.Fatal("preferences not cleared")
 	}
+	t.Run("erasure", func(t *testing.T) {
+		const path = "/internal/guests/me"
+		check(201, "POST", base, "other", body)
+		check(401, "DELETE", path, "", "")
+		check(400, "DELETE", path, "other", "no-confirmation")
+		check(403, "DELETE", path, "admin", "")
+		check(400, "DELETE", path+"?guestId="+owner.String(), "other", "")
+		check(200, "GET", me, "other", "")
+		check(204, "DELETE", path, "other", "")
+		check(204, "DELETE", path, "other", "")
+		check(404, "GET", me, "other", "")
+		check(410, "POST", base, "other", body)
+		check(404, "PUT", me, "other", edit)
+		check(200, "GET", me, "owner", "")
+	})
 	metrics := check(200, "GET", "/metrics", "", "")
 	if !strings.Contains(metrics, "guest_http_requests_total") || strings.Contains(metrics, owner.String()) {
 		t.Fatal("metrics leaked id or missing")

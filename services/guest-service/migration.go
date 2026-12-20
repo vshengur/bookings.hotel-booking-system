@@ -33,6 +33,9 @@ func (s store) migrate() error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(701299846)").Error; err != nil {
 			return err
 		}
+		if err := tx.Exec("CREATE TABLE IF NOT EXISTS closed_guests (subject_hash bytea PRIMARY KEY)").Error; err != nil {
+			return err
+		}
 		var installed struct{ Guests, Private bool }
 		if err := tx.Raw("SELECT to_regclass('guests') IS NOT NULL AS guests, to_regclass('guest_storage') IS NOT NULL AS private").Scan(&installed).Error; err != nil {
 			return err

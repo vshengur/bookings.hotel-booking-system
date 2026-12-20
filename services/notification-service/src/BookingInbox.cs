@@ -95,6 +95,25 @@ public sealed class BookingInbox(NpgsqlDataSource db)
         return await cmd.ExecuteScalarAsync(ct) is not false;
     }
 
+    public async Task EraseAsync(Guid owner, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        foreach (var sql in new[] {
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1))",
+            "INSERT INTO closed_guests VALUES (sha256(uuid_send($1))) ON CONFLICT DO NOTHING",
+            "DELETE FROM email_outbox WHERE notice_id IN (SELECT id FROM booking_notifications WHERE guest_id=$1)",
+            "DELETE FROM booking_notifications WHERE guest_id=$1",
+            "DELETE FROM notification_preferences WHERE guest_id=$1"
+        })
+        {
+            await using var cmd = new NpgsqlCommand(sql, connection, tx);
+            cmd.Parameters.AddWithValue(owner);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
     public async Task SetEmailAsync(Guid owner, bool enabled, CancellationToken ct)
     {
         await using var cmd = db.CreateCommand("""

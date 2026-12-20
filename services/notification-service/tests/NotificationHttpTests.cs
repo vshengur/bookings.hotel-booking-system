@@ -48,6 +48,36 @@ public sealed class NotificationHttpTests
     public void StopServer() => server?.Dispose();
 
     [Test]
+    public async Task ErasureClearsOnlyOwnerAndSuppressesRedelivery()
+    {
+        const string path = "/internal/guests/me";
+        using var a = Client("owner");
+        using var b = Client("other");
+        var inbox = server.Services.GetRequiredService<BookingInbox>();
+        var e = new BookingStatusChangedV1(Guid.NewGuid(), Guid.NewGuid(), owner, "Confirmed",
+            new DateOnly(2030, 5, 1), new DateOnly(2030, 5, 3), DateTime.UtcNow);
+        await inbox.RecordAsync(e, default);
+        await inbox.RecordAsync(e with { EventId = Guid.NewGuid(), BookingId = Guid.NewGuid(), GuestId = stranger }, default);
+        await inbox.SetEmailAsync(owner, false, default);
+        Assert.That((await a.DeleteAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        a.DefaultRequestHeaders.Add("X-Confirm-Erasure", "DELETE");
+        b.DefaultRequestHeaders.Add("X-Confirm-Erasure", "DELETE");
+        Assert.That((await a.DeleteAsync($"{path}?guestId={stranger}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await b.DeleteAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        for (var i = 0; i < 2; i++)
+            Assert.That((await a.DeleteAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        await inbox.RecordAsync(e, default);
+        await inbox.SetEmailAsync(owner, false, default);
+        Assert.That(await inbox.EmailEnabledAsync(owner, default), Is.True);
+        Assert.That(await inbox.ExportAsync(owner, default), Is.Empty);
+        Assert.That(await inbox.ExportAsync(stranger, default), Has.Count.EqualTo(1));
+        await using var cmd = server.Services.GetRequiredService<NpgsqlDataSource>()
+            .CreateCommand("SELECT count(*) FROM email_outbox WHERE notice_id=$1");
+        cmd.Parameters.AddWithValue(e.EventId);
+        Assert.That(await cmd.ExecuteScalarAsync(), Is.EqualTo(0));
+    }
+
+    [Test]
     public async Task HistoryAndReceiptsStayPrivateAcrossBothRouteVersions()
     {
         using var a = Client("owner");
