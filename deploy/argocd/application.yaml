@@ -25,19 +25,19 @@ spec:
           value: export-1220-12
           forceString: true
         - name: imageTags.bookings-service
-          value: erase-1220-15
+          value: resume-1220-16
           forceString: true
         - name: imageTags.guest-service
-          value: erase-1220-15
+          value: resume-1220-16
           forceString: true
         - name: imageTags.notification-service
-          value: erase-1220-15
+          value: resume-1220-16
           forceString: true
         - name: imageTags.auth-service
-          value: erase-1220-15
+          value: resume-1220-16
           forceString: true
         - name: imageTags.booking-frontend
-          value: erase-1220-15
+          value: resume-1220-16
           forceString: true
   destination:
     server: https://kubernetes.default.svc
