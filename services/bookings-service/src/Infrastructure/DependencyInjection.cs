@@ -52,6 +52,7 @@ public static class DependencyInjection
         });
 
         // Gateways — payment via REST (payment-service has no gRPC server), PMS simulated
+        services.AddScoped<IGuestSpending>(sp => sp.GetRequiredService<PaymentGatewayHttp>());
         services.AddScoped<IPaymentGateway>(sp => sp.GetRequiredService<PaymentGatewayHttp>());
         services.AddScoped<IPmsGateway, PmsGatewaySimulated>();
         services.AddScoped<IInventoryGateway>(sp => sp.GetRequiredService<RoomServiceInventoryGateway>());

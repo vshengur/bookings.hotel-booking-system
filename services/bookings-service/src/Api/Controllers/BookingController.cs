@@ -4,6 +4,7 @@ using Bookings.Common.ValueObjects;
 using Bookings.Guests;
 
 using BookingService.Application.Commands;
+using BookingService.Application.Abstractions;
 using BookingService.Application.DTOs;
 using BookingService.Application.Interfaces;
 using BookingService.Domain.Aggregates.Booking;
@@ -33,17 +34,20 @@ namespace BookingService.Api.Controllers
         private readonly IMapper _mapper;
         private readonly ISender _sender;
         private readonly IGuestDirectory _guests;
+        private readonly IGuestSpending _spending;
 
         public BookingController(
             IBookingRepository repo,
             ISender sender,
             IMapper mapper,
-            IGuestDirectory guests)
+            IGuestDirectory guests,
+            IGuestSpending spending)
         {
             _repo = repo;
             _sender = sender;
             _mapper = mapper;
             _guests = guests;
+            _spending = spending;
         }
 
         private bool CanAccess(Guid owner) => User.IsInRole("admin") ||
@@ -73,9 +77,28 @@ namespace BookingService.Api.Controllers
                 return BadRequest("guestId is required");
 
             if (!CanAccess(guestId)) return StatusCode(403);
-            var bookings = await _repo.GetByGuestAsync(guestId, page, pageSize);
+            if (!ValidPage(page, pageSize)) return BadRequest("Invalid page or pageSize");
+            var bookings = await _repo.GetByGuestAsync(guestId, page, pageSize, HttpContext.RequestAborted);
             return Ok(bookings.Select(b => _mapper.Map<BookingDto>(b)));
         }
+
+        [HttpGet("/api/bookings/history")]
+        public async Task<ActionResult<BookingHistoryDto>> History(
+            [FromQuery] Guid guestId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        {
+            if (guestId == Guid.Empty) return BadRequest("guestId is required");
+            if (!CanAccess(guestId)) return StatusCode(403);
+            if (!ValidPage(page, pageSize)) return BadRequest("Invalid page or pageSize");
+
+            var result = await _repo.GetHistoryAsync(guestId, DateOnly.FromDateTime(DateTime.UtcNow),
+                page, pageSize, HttpContext.RequestAborted);
+            var spent = await _spending.GetSpentAsync(result.BookingIds, HttpContext.RequestAborted);
+            return Ok(new BookingHistoryDto(result.Bookings.Select(b => _mapper.Map<BookingDto>(b)).ToArray(),
+                result.Summary with { TotalSpent = spent }, page, pageSize));
+        }
+
+        private static bool ValidPage(int page, int size) =>
+            page > 0 && size is >= 1 and <= 100 && (long)(page - 1) * size <= int.MaxValue;
 
         [HttpGet("{id}")]
         public async Task<ActionResult<BookingDto>> Get(Guid id, [FromQuery] bool includeContact = false)

@@ -1,4 +1,5 @@
-﻿using System;
+using BookingService.Application.DTOs;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -6,6 +7,11 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace BookingService.Application.Abstractions;
+
+public interface IGuestSpending
+{
+    Task<IReadOnlyList<CurrencyTotal>?> GetSpentAsync(Guid[] bookingIds, CancellationToken ct);
+}
 
 public interface IPaymentGateway
 {

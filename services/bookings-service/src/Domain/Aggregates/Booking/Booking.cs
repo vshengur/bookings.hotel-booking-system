@@ -28,7 +28,8 @@ public sealed class Booking : Entity, IAggregateRoot
     public DateTime? ConfirmedAtUtc { get; private set; }
     public DateTime? CancelledAtUtc { get; private set; }
     public IReadOnlyCollection<BookingLineItem> Items => new ReadOnlyCollection<BookingLineItem>(_items);
-    public Money TotalPrice => _items.Aggregate(Money.Zero(), (acc, li) => acc + li.PricePerNight.Multiply(li.Nights));
+    public Money TotalPrice => _items.Aggregate(Money.Zero(_items.FirstOrDefault()?.PricePerNight.Currency ?? "EUR"),
+        (acc, li) => acc + li.PricePerNight.Multiply(li.Nights));
 
     private Booking() { } // ��� ORM
 

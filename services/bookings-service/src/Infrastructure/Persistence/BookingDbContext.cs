@@ -1,4 +1,4 @@
-﻿using Bookings.Common;
+using Bookings.Common;
 using Bookings.Common.Events;
 
 using BookingService.Domain.Aggregates.Booking;
@@ -26,6 +26,7 @@ namespace BookingService.Infrastructure.Persistence
             mb.Entity<Booking>(b =>
             {
                 b.HasKey(e => e.Id);
+                b.HasIndex(x => new { x.GuestId, x.CreatedAtUtc, x.Id });
                 b.Property<uint>("xmin")
                     .HasColumnName("xmin")
                     .HasColumnType("xid")

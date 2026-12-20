@@ -1,5 +1,9 @@
 using BookingService.Application.Abstractions;
 using BookingService.Application.Interfaces;
+using BookingService.Application.DTOs;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 
 using Microsoft.Extensions.Logging;
 
@@ -12,7 +16,7 @@ using System.Threading.Tasks;
 
 namespace BookingService.Infrastructure.Adapters;
 
-public class PaymentGatewayHttp : IPaymentGateway
+public class PaymentGatewayHttp : IPaymentGateway, IGuestSpending
 {
     private readonly HttpClient _http;
     private readonly IBookingRepository _repo;
@@ -26,6 +30,32 @@ public class PaymentGatewayHttp : IPaymentGateway
         _http = http;
         _repo = repo;
         _logger = logger;
+    }
+
+    public async Task<IReadOnlyList<CurrencyTotal>?> GetSpentAsync(Guid[] bookingIds, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            var totals = new List<CurrencyTotal>();
+            foreach (var batch in bookingIds.Chunk(500))
+            {
+                using var response = await _http.PostAsJsonAsync("/internal/payments/totals", batch, deadline.Token);
+                response.EnsureSuccessStatusCode();
+                var values = await response.Content.ReadFromJsonAsync<CurrencyTotal[]>(cancellationToken: deadline.Token);
+                if (values == null) return null;
+                totals.AddRange(values);
+            }
+            return totals.GroupBy(t => t.Currency).OrderBy(g => g.Key)
+                .Select(g => new CurrencyTotal(g.Key, g.Sum(t => t.Amount))).ToArray();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+            ex is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            _logger.LogWarning("Payment totals unavailable ({Failure})", ex.GetType().Name);
+            return null;
+        }
     }
 
     public async Task CreateIntentAsync(Guid bookingId, decimal amount, CancellationToken ct)

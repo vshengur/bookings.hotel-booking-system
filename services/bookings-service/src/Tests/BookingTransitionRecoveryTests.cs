@@ -54,6 +54,58 @@ public class BookingTransitionRecoveryTests
     }
 
     [Test]
+    public async Task GuestHistoryCountsBookingsOnceAcrossPagesAndSeparatesCurrencies()
+    {
+        await using var host = BuildHost(Mock.Of<IInventoryGateway>());
+        await using var scope = host.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        await db.Database.MigrateAsync();
+        var owner = Guid.NewGuid();
+        var today = new DateOnly(2030, 7, 12);
+        var created = DateTime.UtcNow.Date;
+        Booking Seed(Guid guest, int days, string currency, bool confirmed = true)
+        {
+            var booking = Booking.Create(Guid.NewGuid(), guest, today.AddDays(days - 2), today.AddDays(days));
+            booking.AddLineItem(101, 1, 0, 2, new Money(45.25m, currency));
+            booking.MarkAwaitingPayment();
+            if (confirmed)
+            {
+                booking.MarkReserved();
+                booking.MarkConfirmed();
+            }
+            db.Bookings.Add(booking);
+            db.Entry(booking).Property(b => b.CreatedAtUtc).CurrentValue = created;
+            return booking;
+        }
+        var past = Seed(owner, 0, "EUR");
+        past.AddLineItem(102, 1, 0, 2, new Money(10m));
+        var future = Seed(owner, 4, "USD");
+        var cancelled = Seed(owner, -1, "EUR");
+        cancelled.MarkCancelled("changed plans");
+        var pending = Seed(owner, 2, "EUR", false);
+        Seed(Guid.NewGuid(), -5, "EUR");
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var repo = scope.ServiceProvider.GetRequiredService<IBookingRepository>();
+        var first = await repo.GetHistoryAsync(owner, today, 1, 2, default);
+        var next = await repo.GetHistoryAsync(owner, today, 2, 2, default);
+        Assert.That(first.Bookings.Concat(next.Bookings).Select(b => b.Id),
+            Is.EqualTo(new[] { past.Id, future.Id, cancelled.Id, pending.Id }.OrderByDescending(id => id)));
+        Assert.That(first.BookingIds, Is.EquivalentTo(new[] { past.Id, future.Id, cancelled.Id, pending.Id }));
+        Assert.That(first.Summary.TotalBookings, Is.EqualTo(4));
+        Assert.That(first.Summary.ConfirmedBookings, Is.EqualTo(2));
+        Assert.That(first.Summary.PastStays, Is.EqualTo(1));
+        Assert.That(first.Summary.ConfirmedTotals.Select(t => (t.Currency, t.Amount)),
+            Is.EqualTo(new[] { ("EUR", 110.50m), ("USD", 90.50m) }));
+        Assert.That(next.Summary.ConfirmedTotals, Is.EqualTo(first.Summary.ConfirmedTotals));
+        Assert.That(future.TotalPrice.Currency, Is.EqualTo("USD"));
+        var empty = await repo.GetHistoryAsync(Guid.NewGuid(), today, 1, 20, default);
+        Assert.That(empty.Summary.TotalBookings, Is.Zero);
+        Assert.That(empty.Summary.ConfirmedTotals, Is.Empty);
+    }
+
+    [Test]
     public async Task DuplicateBookingIdCannotReleaseTheWinnersHold()
     {
         var rooms = new Mock<IInventoryGateway>();
