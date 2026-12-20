@@ -315,6 +315,28 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ── My Bookings list ────────────────────────────────────────────────────── */
 
+.history-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) repeat(2, minmax(9rem, 1.4fr));
+  gap: 1rem;
+  margin: 1rem 0 .5rem;
+  padding: 1.1rem 1.2rem;
+  background: #eff5ff;
+  border-radius: 10px;
+  color: #173963;
+}
+.history-summary dt { font-size: .85rem; }
+.history-summary dd { margin: .35rem 0 0; font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.history-summary dd span { display: block; overflow-wrap: anywhere; }
+.history-pages { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin: 1rem 0; font-size: .9rem; }
+.history-pages button { padding: .55rem .85rem; background: white; color: #194baf; border: 1px solid #b6c8e4; border-radius: 7px; cursor: pointer; }
+.history-pages button:hover:enabled { background: #eff5ff; }
+.history-pages button:disabled { color: #66778f; border-color: #dce2eb; cursor: default; }
+@media (max-width: 780px) {
+  .history-summary { grid-template-columns: 1fr 1.4fr; }
+  .history-summary dd { font-size: 1rem; }
+}
+
 .booking-list { display: flex; flex-direction: column; gap: 0.75rem; }
 
 .booking-card {

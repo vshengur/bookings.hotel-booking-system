@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   GatewayError, cancelBooking, checkGuestSession, checkRoomAvailability, createBooking, createPaymentIntent,
-  getActiveRoomPrices, getBooking, getMyBookings, searchRooms, simulatePaymentSuccess,
+  getActiveRoomPrices, getBooking, getBookingHistory, getMyBookings, searchRooms, simulatePaymentSuccess,
   getBookingNotices, markNoticeRead, lookupGuest, guestProfile, type BookingNotice,
 } from '../api/gateway';
 import { useProfile } from '../useProfile';
@@ -98,6 +98,7 @@ export default function LocalCheck() {
       await expectError(lookupGuest(owner), 403);
       log('Access to another guest profile rejected (403)');
       await expectError(getMyBookings(owner), 403);
+      await expectError(getBookingHistory(owner), 403);
       await expectError(getBooking(target, true), 404);
       await expectError(createPaymentIntent(target, true), 403);
       await expectError(cancelBooking(target, 'PoC isolation check'), 404);
@@ -154,6 +155,7 @@ export default function LocalCheck() {
     await expectError(createBooking(invalid), 409);
     await availability(invalid, true);
     log('Price tampering rejected · ' + checkIn + ' to ' + checkOut);
+    const before = await getBookingHistory(guestId);
     const begin = Date.now();
     const hold = quick ? undefined : await reserve(unpaid);
     if (!quick) {
@@ -172,6 +174,17 @@ export default function LocalCheck() {
       if (details.guestContact !== 'found' || intent.guestContact !== 'found') {
         throw new Error('Guest contact lookup failed in booking or payment');
       }
+      const history = await getBookingHistory(guestId);
+      const expected = quick ? 'Cancelled' : 'Confirmed';
+      if (!history.bookings.some(b => b.id === paid.bookingId && b.status === expected) ||
+          history.summary.totalBookings !== before.summary.totalBookings + 4 ||
+          history.summary.confirmedBookings !== before.summary.confirmedBookings + (quick ? 0 : 1) ||
+          !history.summary.totalSpent || !before.summary.totalSpent ||
+          (quick && JSON.stringify(history.summary.totalSpent) !== JSON.stringify(before.summary.totalSpent)) ||
+          (quick && JSON.stringify(history.summary.confirmedTotals) !== JSON.stringify(before.summary.confirmedTotals))) {
+        throw new Error('Unexpected booking history or confirmed totals');
+      }
+      log('Guest history, spending and confirmed totals verified');
       log('Booking and payment verified the guest contact via gRPC');
     }
     const confirmation = await requireNotice(paid.bookingId, 'Confirmed');

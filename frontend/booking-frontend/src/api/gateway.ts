@@ -217,6 +217,26 @@ export function cancelBooking(id: string, reason?: string): Promise<void> {
   });
 }
 
+export interface CurrencyTotal { currency: string; amount: number }
+
+export interface BookingHistory {
+  bookings: Booking[];
+  summary: {
+    totalBookings: number;
+    confirmedBookings: number;
+    pastStays: number;
+    confirmedTotals: CurrencyTotal[];
+    totalSpent: CurrencyTotal[] | null;
+  };
+  page: number;
+  pageSize: number;
+}
+
+export function getBookingHistory(guestId: string, page = 1): Promise<BookingHistory> {
+  const q = new URLSearchParams({ guestId, page: String(page), pageSize: '20' });
+  return request(`/api/bookings/history?${q}`);
+}
+
 export function getMyBookings(guestId: string, page = 1): Promise<Booking[]> {
   const q = new URLSearchParams({ guestId, page: String(page), pageSize: '20' });
   return request(`/api/bookings?${q}`);

@@ -115,6 +115,7 @@ async function main(){
     const hold=await create(unpaid);
     deadline=Date.parse(hold.paymentExpiresAt);
     assert.ok(Number.isFinite(deadline));
+    await check('/api/bookings/history?guestId='+unpaid.guestId,b,null,403);
     await check(path(unpaid)+'?includeContact=true',b,null,404);
     await check(path(unpaid)+'/cancel',b,{},404);
     await check('/payment/intent?includeContact=true',b,{bookingId:unpaid.bookingId},403);
@@ -124,6 +125,9 @@ async function main(){
     await pay(paid,'success');
     await wait(paid,'Confirmed');
     await checkNotice(paid,'Confirmed');
+    const history=await check('/api/bookings/history?guestId='+paid.guestId,a);
+    assert.ok(history.bookings.some(r=>r.id===paid.bookingId && r.status==='Confirmed'));
+    assert.ok(history.summary.confirmedBookings && history.summary.confirmedTotals.length && history.summary.totalSpent.length);
     end=Date.now()+duration+60000;
   }
   await create(failed);
