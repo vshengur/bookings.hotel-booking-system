@@ -6,6 +6,7 @@ import { ACCOMMODATION_TYPE_LABEL, PROPERTY_TYPE_LABEL, type AccommodationType, 
 import Icon from '../components/Icon';
 import PropertyImage from '../components/PropertyImage';
 import ListingEditor from './ListingEditor';
+import RoomCalendar from './RoomCalendar';
 import './catalogue.css';
 
 type Editor = { kind: 'property' } | { kind: 'unit'; hotel: Hotel } | { kind: 'rate'; room: Room };
@@ -71,6 +72,7 @@ export default function Catalogue() {
   const [selected, setSelected] = useState(0);
   const [edit, setEdit] = useState<Editor>();
   const [listing, setListing] = useState<Listing>();
+  const [calendar, setCalendar] = useState<Room>();
   const [amount, setAmount] = useState('');
   const [nights, setNights] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -145,6 +147,8 @@ export default function Catalogue() {
     } finally { setBusy(false); }
   }
   if (!data) return <div role="status">{error || 'Loading properties…'} {error && <button onClick={() => { setError(''); setAttempt(n => n + 1); }}>Retry</button>}</div>;
+  if (calendar && hotel) return <RoomCalendar owner={owner} room={calendar} hotel={hotel}
+    close={() => { setCalendar(undefined); open(); }} />;
   if (listing) return <ListingEditor owner={owner} listing={listing} cancel={() => openListing()} refresh={refreshListing}
     readFields={fields => listing.kind === 'property' ? propertyFields(reader(fields)) : roomFields(reader(fields))}>
     {listing.kind === 'property' ? <PropertyFields hotel={listing.item} /> : <RoomFields room={listing.item} title={hotel!.name} />}
@@ -180,6 +184,7 @@ export default function Catalogue() {
               <p>{room.capacity} guests · {room.size} m² · {room.is_active ? 'Published' : 'Draft'}</p></div>
             <div>{rate ? <><strong>{money(rate.basePrice, rate.currency)}</strong> / night</> : room.is_active ? 'Test rate' : 'No rate'}</div>
             <div className="studio-actions">
+              <button onClick={() => { open(); setSelected(room.hotel_id); setCalendar(room); }}><Icon name="dates" size={16} /> Calendar</button>
               <button onClick={() => openListing({ kind: 'unit', item: room })}>Edit details</button>
               <button onClick={() => open({ kind:'rate', room })}>{!room.is_active ? 'Finish draft' : rate ? 'Edit rate' : 'Set rate'}</button>
             </div>

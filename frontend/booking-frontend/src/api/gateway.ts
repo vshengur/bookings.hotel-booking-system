@@ -279,6 +279,22 @@ export function createDraft(owner: string, draft: Draft) {
   return manage<Room>(owner, '/api/rooms/catalogue', 'POST', draft);
 }
 
+export type CalendarPeriod = { start: string; end: string } & (
+  { status: 'blocked'; block_id: number } | { status: 'held' | 'booked' }
+);
+
+export function roomCalendar(roomId: number, signal: AbortSignal) {
+  return request<CalendarPeriod[]>(`/api/rooms/catalogue/units/${roomId}/calendar`, { cache: 'no-store', signal });
+}
+
+export function closeDates(owner: string, roomId: number, start: string, end: string) {
+  return manage<void>(owner, `/api/rooms/catalogue/units/${roomId}/blocks`, 'POST', { start, end });
+}
+
+export function reopenDates(owner: string, roomId: number, blockId: number) {
+  return manage<void>(owner, `/api/rooms/catalogue/units/${roomId}/blocks/${blockId}`, 'DELETE');
+}
+
 export function saveListing(owner: string, listing: Listing, fields: ListingFields, photos: GalleryPhoto[]) {
   const path = listing.kind === 'property' ? 'properties' : 'units';
   return manage<void>(owner, `/api/rooms/catalogue/${path}/${listing.item.id}`, 'PUT',

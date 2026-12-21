@@ -1,0 +1,50 @@
+.inventory .studio-top > div { min-width: 0; overflow-wrap: anywhere; }
+.inventory .studio-top p { margin: .4rem 0 0; }
+.inventory .studio-price { gap: .95rem; }
+.inventory .studio-price input { font-size: 1rem; }
+.inventory .studio-price h2 { margin: 0; }
+.month-bar, .closures > div, .calendar-key, .calendar-key span {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+}
+.inventory .month-bar button { padding: .55rem; width: 44px; height: 44px; font-size: 1.2rem; border-radius: 50%; }
+.inventory .month-bar h2 { text-align: center; font-size: clamp(1.22rem, 3.5vw, 1.8rem); }
+.month-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(.2rem, .55vw, .5rem);
+  text-align: center; margin: 1.25rem 0;
+}
+.month-grid span { padding-bottom: .5rem; font-size: .8rem; color: var(--muted); font-weight: 600; }
+.inventory .month-grid button {
+  position: relative; height: clamp(42px, 6vw, 60px); padding: 0; border-radius: 12px;
+  font-variant-numeric: tabular-nums; opacity: 1; border: 1px solid transparent;
+}
+.month-grid button[aria-current="date"] { border-color: var(--sea); }
+.month-grid button[aria-current="date"]::after {
+  content: ''; position: absolute; bottom: 9%; left: calc(50% - 2px); background: currentColor; height: 4px; width: 4px; border-radius: 50%;
+}
+.month-grid .past:disabled { background: transparent; color: var(--muted); }
+.inventory .open { background: #e8f5ef; color: #13554a; }
+.inventory .held { background: #ffefc7; color: #794807; }
+.inventory .booked { background: #e0eafa; color: #274771; }
+.inventory .blocked {
+  color: #8d382d; background: repeating-linear-gradient(-45deg, #fae2db 0 5px, #fff0ea 5px 9px);
+}
+.month-grid button:disabled:not(.past) { opacity: 1; }
+.month-grid button:enabled:hover { box-shadow: inset 0 0 0 2px var(--sea); background-color: var(--mint); }
+.month-grid button.open[aria-pressed="true"] { background: var(--dark); color: white; }
+.month-grid button.blocked[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #9d4232; }
+.calendar-key { justify-content: flex-start; flex-wrap: wrap; gap: .75rem 1.25rem; font-size: .84rem; }
+.calendar-key i { width: 16px; height: 16px; border-radius: 5px; border: 1px solid #0001; }
+.inventory .studio-panel > p:last-child { margin-bottom: 0; line-height: 1.5; }
+.closures { grid-column: 1 / -1; }
+.closures > div { flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: .8rem; padding-top: .8rem; }
+@media (max-width: 780px) {
+  .inventory .studio-price { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inventory .studio-price > :not(label) { grid-column: 1 / -1; }
+  .inventory .month-grid button { border-radius: 8px; }
+}
+@media (max-width: 420px) {
+  .inventory .studio-price { grid-template-columns: minmax(0, 1fr); }
+  .calendar-key { gap: .5rem; font-size: .76rem; }
+  .calendar-key span { gap: .22rem; }
+  .calendar-key i { width: 12px; height: 12px; }
+}
