@@ -175,7 +175,8 @@ export default function LocalCheck() {
     }
     const [paid, failed, attempt, unpaid] = rooms.slice(0, 4).map(make);
     const invalid = make(rooms[0]);
-    invalid.items[0].pricePerNight.amount = 0.01;
+    const invalidPrice = invalid.items[0].pricePerNight;
+    invalidPrice.amount = invalidPrice.amount === 0.01 ? 0.02 : 0.01;
     await expectError(createBooking(invalid), 409);
     await availability(invalid, true);
     log('Price tampering rejected · ' + checkIn + ' to ' + checkOut);

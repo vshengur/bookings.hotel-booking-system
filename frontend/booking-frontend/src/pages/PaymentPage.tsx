@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { createPaymentIntent, simulatePaymentSuccess, getBooking, type TestPaymentScenario } from '../api/gateway';
 import PaymentTimer from '../components/PaymentTimer';
 import GuestContactStatus from '../components/GuestContactStatus';
@@ -14,7 +14,11 @@ async function fetchIntentWithRetry(bookingId: string, signal: AbortSignal): Pro
     } catch (err) {
       if (attempt === 29) throw err;
     }
-    if (res?.status === 'created') return res;
+    if (res?.status === 'created') {
+      if (res.bookingId !== bookingId || !Number.isSafeInteger(res.amount) || res.amount <= 0 || !res.currency)
+        throw new Error('Payment amount unavailable. Please try again later.');
+      return res;
+    }
     if (res?.status === 'failed') throw new Error('Payment provider could not prepare the payment.');
     if (attempt === 29) throw new Error('Payment is still being prepared. Please try again later.');
     await new Promise(r => setTimeout(r, 1000));
@@ -25,8 +29,6 @@ async function fetchIntentWithRetry(bookingId: string, signal: AbortSignal): Pro
 export default function PaymentPage() {
   const { bookingId } = useParams<{ bookingId: string }>();
   const navigate = useNavigate();
-  const location = useLocation();
-  const total: string = location.state?.total ?? '—';
 
   const [booking, setBooking]           = useState<Booking | null>(null);
   const [intent, setIntent]             = useState<PaymentIntentResponse>();
@@ -100,7 +102,9 @@ export default function PaymentPage() {
 
       <div className="booking-summary">
         <p><strong>Booking ID:</strong> {bookingId}</p>
-        <p><strong>Amount due:</strong> {total} {location.state?.currency ?? "EUR"}</p>
+        <p aria-live="polite"><strong>Amount due:</strong> {intent && intent.bookingId === bookingId
+          ? `${(intent.amount / 100).toFixed(2)} ${intent.currency}`
+          : booking?.id === bookingId && booking ? booking.totalPrice : '—'}</p>
         {intent?.bookingId === bookingId && intent && <>
           <p><strong>Payment intent:</strong> {intent.intentId}</p>
           <GuestContactStatus status={intent.guestContact} />

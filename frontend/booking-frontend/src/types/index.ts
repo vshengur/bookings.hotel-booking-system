@@ -103,7 +103,8 @@ export interface PaymentIntentResponse {
   bookingId: string;
   guestContact?: GuestContact;
   intentId: string;
-  pspRedirectUrl: string;
+  amount: number; // minor units
+  currency: string;
   status: string;
 }
 

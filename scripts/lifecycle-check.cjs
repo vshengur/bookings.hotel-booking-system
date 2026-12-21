@@ -49,12 +49,22 @@ async function main(){
   const rooms=(await check('/api/rooms/search'+query+'&adults=2&children=0',a)).rooms;
   assert.ok(rooms.length>=4);
   const rates=await check("/api/pricing/active",a);
-  const price=room=>{
-    const rate=rates.find(p=>p.roomId===room.id);
-    if(rate)return {amount:rate.basePrice,currency:rate.currency};
-    return {amount:({villa:350,entire_accommodation:200}[room.accommodation_type] ?? 100),currency:'EUR'};
+  const quotes=await Promise.all(rooms.slice(0,4).map(async room=>{
+    if(rates.some(p=>p.roomId===room.id)){
+      const quote=await check('/api/pricing/calculate',a,{roomId:room.id,checkIn,checkOut});
+      assert.equal(quote.nightlyAmounts.length,2);
+      return quote;
+    }
+    const amount={villa:350,entire_accommodation:200}[room.accommodation_type] ?? 100;
+    return {nightlyAmounts:[amount,amount],currency:'EUR'};
+  }));
+  const make=i=>{
+    const {nightlyAmounts,currency}=quotes[i];
+    return {bookingId:randomUUID(),guestId,checkIn,checkOut,items:[{
+      roomId:rooms[i].id,adults:2,children:0,nights:2,nightlyAmounts,
+      pricePerNight:{amount:nightlyAmounts[0],currency}
+    }]};
   };
-  const make=i=>({bookingId:randomUUID(),guestId,checkIn,checkOut,items:[{roomId:rooms[i].id,adults:2,children:0,nights:2,pricePerNight:price(rooms[i])}]});
   const path=x=>'/api/booking/'+x.bookingId;
   const available=async x=>(await check('/api/rooms/'+x.items[0].roomId+'/availability'+query,a)).is_available;
   const status=async x=>(await check(path(x),a)).status;
@@ -106,7 +116,7 @@ async function main(){
   }
   const unpaid=make(0),paid=make(1),failed=make(2);
   const invalid=make(0);
-  invalid.items[0].pricePerNight.amount=0.01;
+  invalid.items[0].pricePerNight.amount=invalid.items[0].pricePerNight.amount===0.01 ? 0.02 : 0.01;
   await check('/api/booking',a,invalid,409);
   assert.equal(await available(invalid),true);
   const begin=Date.now();

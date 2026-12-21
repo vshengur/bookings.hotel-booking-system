@@ -35,7 +35,6 @@ export default function BookingFormPage() {
   const { amount, currency, amounts } = rate;
   const checkedRoom = room; // narrowed: Room (not undefined) — TypeScript can't narrow through closures
   const nights = amounts.length;
-  const total = rate.total.toFixed(2);
 
   async function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
@@ -57,7 +56,7 @@ export default function BookingFormPage() {
           nightlyAmounts: amounts,
         }],
       });
-      navigate(`/payment/${bookingId}`, { state: { total, currency } });
+      navigate(`/payment/${bookingId}`);
     } catch (err: unknown) {
       if (err instanceof GatewayError && err.status === 409 && err.message.includes('Room rate')) {
         setError('The price has changed. Review the updated total before continuing.');

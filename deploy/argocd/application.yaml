@@ -37,7 +37,7 @@ spec:
           value: rates-1221-05
           forceString: true
         - name: imageTags.booking-frontend
-          value: rates-1221-05
+          value: checkout-1221-06
           forceString: true
   destination:
     server: https://kubernetes.default.svc

@@ -1,6 +1,8 @@
 import { dateAt, type nightlyRate } from '../useNightlyRate';
 
 type Rate = ReturnType<typeof nightlyRate>;
+const nightLabel = new Intl.DateTimeFormat('en-GB',
+  { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC', year: 'numeric' });
 
 export default function StayPrice({ rate }: { rate: Rate }) {
   const { amount, amounts, total, currency, simulated, varies } = rate;
@@ -18,8 +20,7 @@ export function NightlyBreakdown({ rate }: { rate: Rate }) {
     <summary>Price by night</summary>
     <dl>{amounts.map((amount, i) => {
       const day = dateAt(start, i);
-      return <div key={day}><dt><time dateTime={day}>{new Date(day).toLocaleDateString('en-GB',
-        { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC', year: 'numeric' })}</time></dt>
+      return <div key={day}><dt><time dateTime={day}>{nightLabel.format(new Date(day))}</time></dt>
         <dd>{amount.toFixed(2)} {currency}</dd></div>;
     })}</dl>
   </details>;

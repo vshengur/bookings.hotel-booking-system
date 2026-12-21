@@ -73,12 +73,15 @@ try {
         $connection="Host=postgres;Username=postgres;Password=$pw;Database="
         $common=@('-e','RabbitMq__Host=rabbitmq','-e','RabbitMq__Username=booking','-e',"RabbitMq__Password=$pw",
             '-e',"BOOKING_SERVICE_KEY=$secret",'-e','ASPNETCORE_URLS=http://+:80')
-        $null=Start-CatalogueFixture payment-service ($common+@('-e',"ConnectionStrings__Db=${connection}payment","hotel-booking/payment-service:$Tag"))
+        $null=Start-CatalogueFixture payment-service ($common+@('-e',"ConnectionStrings__Db=${connection}payment",
+            '-e','ASPNETCORE_ENVIRONMENT=Development','-e','Payment__EnablePspSimulation=true',"hotel-booking/payment-service:$Tag"))
         $null=Start-CatalogueFixture bookings-service ($common+@('-e',"ConnectionStrings__Postgres=${connection}postgres",
             '-e','ConnectionStrings__Mongo=mongodb://mongodb','-e','PaymentService__Url=http://payment-service:80',
             '-e','RoomService__Url=http://room-service:8083','-e','PricingService__Url=http://pricing-service:5003',
             "hotel-booking/bookings-service:$Tag"))
-        $bookingProxy='location /api/booking { proxy_pass http://bookings-service; }'
+        $bookingProxy='location /api/booking { proxy_pass http://bookings-service; }
+            location = /payment/intent { proxy_pass http://payment-service; }
+            location /payment/simulate/ { proxy_pass http://payment-service; }'
     }
     $options=@('-p','127.0.0.1::80')
     $start=''
@@ -86,6 +89,7 @@ try {
         $dist=(Resolve-Path "$PSScriptRoot/../../frontend/booking-frontend/dist").Path
         $options+=@('-v',"${dist}:/usr/share/nginx/html:ro")
         $start="location = /start { return 302 /manage?token=$admin; }"
+        if ($CheckBooking) { $start+=" location = /guest { return 302 /?token=$guest; }" }
     }
     $proxy=Start-CatalogueFixture proxy ($options+@('nginx:1.27-alpine'))
     @"
@@ -241,7 +245,17 @@ server {
         $booked=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 200 -Token $guest
         if ($booked.totalPrice -ne '415.51 EUR') { throw 'Booking snapshot changed after repricing' }
         Wait-Catalogue 'payment of 415.51 EUR' {
-            (Invoke-CatalogueSql payment "SELECT amount FROM payment_intents WHERE booking_id='$bookingId'") -eq '41551'
+            (Invoke-CatalogueSql payment "SELECT amount FROM payment_intents WHERE booking_id='$bookingId' AND status='created'") -eq '41551'
+        }
+        $intent=Invoke-CatalogueCheck POST /payment/intent 200 @{bookingId=$bookingId} $guest
+        if ($intent.status -ne 'created' -or $intent.amount -ne 41551 -or $intent.currency -ne 'EUR') { throw 'Unexpected guest payment amount or status' }
+        if ($Preview) { Write-Host "Test payment $base/guest then $base/payment/$bookingId" }
+        else {
+            $null=Invoke-CatalogueCheck POST "/payment/simulate/${bookingId}?scenario=success" 200 -Token $guest
+            Wait-Catalogue confirmation {
+                $confirmed=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 200 -Token $guest
+                $confirmed.status -eq 'Confirmed' -and $confirmed.totalPrice -eq '415.51 EUR'
+            }
         }
         Write-Host 'PASS frozen booking and payment total after rate reset'
     }

@@ -48,7 +48,16 @@ Step "2. Search rooms" {
     if ($r.rooms.Count -eq 0) { throw "No rooms returned — add seed data first (see POC_RUNBOOK.md §6)" }
     $script:roomId = $r.rooms[0].id
     $rate = Invoke GET "/api/pricing/active" | ForEach-Object { $_ } | Where-Object roomId -eq $script:roomId | Select-Object -First 1
-    $script:price = if ($rate) { $rate.basePrice } elseif ($r.rooms[0].accommodation_type -eq 'villa') { 350 } elseif ($r.rooms[0].accommodation_type -eq 'entire_accommodation') { 200 } else { 100 }
+    if ($rate) {
+        $quote = Invoke POST "/api/pricing/calculate" @{ roomId=$script:roomId; checkIn=$checkIn; checkOut=$checkOut }
+        if ($quote.nightlyAmounts.Count -ne 3) { throw "Expected a price for each night" }
+        $script:nightlyAmounts = $quote.nightlyAmounts
+        $script:currency = $quote.currency
+    } else {
+        $amount = switch ($r.rooms[0].accommodation_type) { 'villa' { 350 } 'entire_accommodation' { 200 } default { 100 } }
+        $script:nightlyAmounts = @($amount) * 3
+        $script:currency = 'EUR'
+    }
     Write-Host "  Found room id=$($script:roomId)"
 }
 
@@ -70,7 +79,8 @@ Step "4. Create booking" {
             adults       = 2
             children     = 0
             nights       = 3
-            pricePerNight = @{ amount = $script:price; currency = "EUR" }
+            pricePerNight = @{ amount = $script:nightlyAmounts[0]; currency = $script:currency }
+            nightlyAmounts = $script:nightlyAmounts
         })
     }
     $r = Invoke POST "/api/booking" $body
