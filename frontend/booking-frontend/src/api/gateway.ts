@@ -247,7 +247,12 @@ export interface ManagedRate extends RoomPrice {
   validFrom: string;
   validTo: string | null;
 }
-export type CatalogueData = { hotels: Hotel[]; rooms: Room[]; rates: ManagedRate[] };
+type Versioned<T> = T & { updated_at: string };
+export type CatalogueData = { hotels: Versioned<Hotel>[]; rooms: Versioned<Room>[]; rates: ManagedRate[] };
+export type Listing = { kind: 'property'; item: Versioned<Hotel> } | { kind: 'unit'; item: Versioned<Room> };
+export type GalleryPhoto = { url: string; title: string; description?: string };
+type ListingFields = Omit<Hotel, 'id' | 'images'> | Pick<Room,
+  'room_number' | 'room_type' | 'floor' | 'capacity' | 'bed_type' | 'size' | 'description'>;
 export type Draft = {
   hotel_id?: number;
   property?: Omit<Hotel, 'id' | 'images'> & { photo: string };
@@ -272,6 +277,12 @@ function manage<T>(owner: string, path: string, method: string, body?: unknown) 
 
 export function createDraft(owner: string, draft: Draft) {
   return manage<Room>(owner, '/api/rooms/catalogue', 'POST', draft);
+}
+
+export function saveListing(owner: string, listing: Listing, fields: ListingFields, photos: GalleryPhoto[]) {
+  const path = listing.kind === 'property' ? 'properties' : 'units';
+  return manage<void>(owner, `/api/rooms/catalogue/${path}/${listing.item.id}`, 'PUT',
+    { ...fields, updated_at: listing.item.updated_at, photos });
 }
 
 export function saveRate(owner: string, room: Room, basePrice: number, rate?: ManagedRate) {

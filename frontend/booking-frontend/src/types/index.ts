@@ -53,6 +53,7 @@ export interface Amenity {
 }
 
 export interface RoomImage {
+  description?: string;
   url: string;
   title: string;
   is_primary: boolean;

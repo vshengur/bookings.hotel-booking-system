@@ -1,58 +1,68 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { catalogue, createDraft, GatewayError, publishDraft, saveRate, type CatalogueData, type Draft } from '../api/gateway';
+import { catalogue, createDraft, GatewayError, publishDraft, saveRate, type CatalogueData, type Draft, type Listing } from '../api/gateway';
 import { useAuth } from '../useAuth';
 import { ACCOMMODATION_TYPE_LABEL, PROPERTY_TYPE_LABEL, type AccommodationType, type Hotel, type PropertyType, type Room } from '../types';
 import Icon from '../components/Icon';
 import PropertyImage from '../components/PropertyImage';
+import ListingEditor from './ListingEditor';
 import './catalogue.css';
 
 type Editor = { kind: 'property' } | { kind: 'unit'; hotel: Hotel } | { kind: 'rate'; room: Room };
 const money = (amount: number, currency = 'EUR') => new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(amount);
 
-function draftFrom(form: HTMLFormElement, edit: Exclude<Editor, { kind: 'rate' }>): Draft {
-  const fields = new FormData(form);
-  const read = (key: string) => String(fields.get(key) ?? '').trim();
+const reader = (fields: FormData) => (key: string) => String(fields.get(key) ?? '').trim();
+function propertyFields(read: ReturnType<typeof reader>) {
   return {
-    ...(edit.kind === 'unit' ? { hotel_id: edit.hotel.id } : { property: {
-      name: read('name'), property_type: read('property_type') as PropertyType, city: read('city'),
-      country: read('country'), address: read('address'), photo: read('photo'),
-    } }),
+    name: read('name'), property_type: read('property_type') as PropertyType, city: read('city'),
+    country: read('country'), address: read('address'),
+  };
+}
+function roomFields(read: ReturnType<typeof reader>) {
+  return {
+    room_number: read('number'), room_type: read('type'), capacity: Number(read('capacity')),
+    bed_type: read('beds'), floor: Number(read('floor')), size: Number(read('size')), description: read('description'),
+  };
+}
+function draftFrom(form: HTMLFormElement, edit: Exclude<Editor, { kind: 'rate' }>): Draft {
+  const read = reader(new FormData(form));
+  return {
+    ...(edit.kind === 'unit' ? { hotel_id: edit.hotel.id } : { property: { ...propertyFields(read), photo: read('photo') } }),
     room: {
-      room_number: read('number'), accommodation_type: read('kind') as AccommodationType, room_type: read('type'),
-      capacity: Number(read('capacity')), bed_type: read('beds'), floor: Number(read('floor')), size: Number(read('size')),
-      description: read('description'), images: read('roomPhoto') ? [{ url: read('roomPhoto'), is_primary: true }] : [],
+      ...roomFields(read), accommodation_type: read('kind') as AccommodationType,
+      images: read('roomPhoto') ? [{ url: read('roomPhoto'), is_primary: true }] : [],
     },
   };
 }
 
-function Details({ edit }: { edit: Exclude<Editor, { kind: 'rate' }> }) {
-  return <>
-    {edit.kind === 'property' && <section className="studio-panel studio-grid">
-      <h2>Property details</h2>
-      <label>Property name<input name="name" required pattern=".*\S.*" maxLength={200} placeholder="e.g. Alder House" /></label>
-      <label>Property type<select name="property_type">{Object.entries(PROPERTY_TYPE_LABEL).map(([key, name]) =>
-        <option key={key} value={key}>{name}</option>)}</select></label>
-      <label>City<input name="city" required maxLength={100} /></label>
-      <label>Country<input name="country" required maxLength={100} /></label>
-      <label className="wide">Street address<input name="address" required maxLength={300} /></label>
-      <label className="wide">Cover photo URL (optional)<input name="photo" type="url" pattern="https://.+" maxLength={1000} placeholder="https://…" /></label>
-    </section>}
-    <section className="studio-panel studio-grid">
-      <h2>{edit.kind === 'property' ? 'First accommodation' : edit.hotel.name}</h2>
-      <label>Accommodation<select name="kind">{Object.entries(ACCOMMODATION_TYPE_LABEL).map(([key, name]) =>
-        <option key={key} value={key}>{name}</option>)}</select></label>
-      <label>Number or name<input name="number" required maxLength={50} placeholder="e.g. 101" /></label>
-      <label>Room type<input name="type" required maxLength={50} list="room-types" placeholder="e.g. Double" /></label>
-      <datalist id="room-types">{['Single', 'Double', 'Twin', 'Suite', 'Deluxe', 'Penthouse'].map(type => <option key={type}>{type}</option>)}</datalist>
-      <label>Beds<input name="beds" maxLength={100} required placeholder="e.g. 1 king bed" /></label>
-      <label>Guests<input name="capacity" type="number" min="1" max="20" defaultValue="2" required /></label>
-      <label>Floor<input name="floor" type="number" min="-10" max="250" defaultValue="1" required /></label>
-      <label>Size (m²)<input name="size" type="number" min="1" max="99999999" step="0.01" required /></label>
-      <label>Room photo URL (optional)<input name="roomPhoto" type="url" pattern="https://.+" maxLength={1000} placeholder="https://…" /></label>
-      <label className="wide">Description<textarea name="description" rows={3} maxLength={2000} placeholder="What makes this stay special?" /></label>
-    </section>
-  </>;
+function PropertyFields({ hotel }: { hotel?: Hotel }) {
+  return <section className="studio-panel studio-grid">
+    <h2>Property details</h2>
+    <label>Property name<input name="name" defaultValue={hotel?.name} required pattern=".*\S.*" maxLength={200} placeholder="e.g. Alder House" /></label>
+    <label>Property type<select name="property_type" defaultValue={hotel?.property_type}>{Object.entries(PROPERTY_TYPE_LABEL).map(([key, name]) =>
+      <option key={key} value={key}>{name}</option>)}</select></label>
+    <label>City<input name="city" defaultValue={hotel?.city} required maxLength={100} /></label>
+    <label>Country<input name="country" defaultValue={hotel?.country} required maxLength={100} /></label>
+    <label className="wide">Street address<input name="address" defaultValue={hotel?.address} required maxLength={300} /></label>
+    {!hotel && <label className="wide">Cover photo URL (optional)<input name="photo" type="url" pattern="https://.+" maxLength={1000} placeholder="https://…" /></label>}
+  </section>;
+}
+
+function RoomFields({ room, title }: { room?: Room; title: string }) {
+  return <section className="studio-panel studio-grid">
+    <h2>{title}</h2>
+    <label>Accommodation<select name="kind" defaultValue={room?.accommodation_type} disabled={!!room}>{Object.entries(ACCOMMODATION_TYPE_LABEL).map(([key, name]) =>
+      <option key={key} value={key}>{name}</option>)}</select></label>
+    <label>Number or name<input name="number" defaultValue={room?.room_number} required maxLength={50} placeholder="e.g. 101" /></label>
+    <label>Room type<input name="type" defaultValue={room?.room_type} required maxLength={50} list="room-types" placeholder="e.g. Double" /></label>
+    <datalist id="room-types">{['Single', 'Double', 'Twin', 'Suite', 'Deluxe', 'Penthouse'].map(type => <option key={type}>{type}</option>)}</datalist>
+    <label>Beds<input name="beds" defaultValue={room?.bed_type} maxLength={100} required placeholder="e.g. 1 king bed" /></label>
+    <label>Guests<input name="capacity" defaultValue={room?.capacity ?? 2} type="number" min="1" max="20" required /></label>
+    <label>Floor<input name="floor" defaultValue={room?.floor ?? 1} type="number" min="-10" max="250" required /></label>
+    <label>Size (m²)<input name="size" defaultValue={room?.size} type="number" min="0.01" max="99999999" step="0.01" required /></label>
+    {!room && <label>Room photo URL (optional)<input name="roomPhoto" type="url" pattern="https://.+" maxLength={1000} placeholder="https://…" /></label>}
+    <label className="wide">Description<textarea name="description" defaultValue={room?.description} rows={3} maxLength={2000} placeholder="What makes this stay special?" /></label>
+  </section>;
 }
 
 export default function Catalogue() {
@@ -60,6 +70,7 @@ export default function Catalogue() {
   const [data, setData] = useState<CatalogueData>();
   const [selected, setSelected] = useState(0);
   const [edit, setEdit] = useState<Editor>();
+  const [listing, setListing] = useState<Listing>();
   const [amount, setAmount] = useState('');
   const [nights, setNights] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -84,6 +95,22 @@ export default function Catalogue() {
     setNotice('');
     setAmount(next?.kind === 'rate' ? String(rateFor(next.room)?.basePrice ?? '') : '');
     window.scrollTo({ top: 0 });
+  }
+  function openListing(next?: Listing) {
+    open();
+    setListing(next);
+    if (hotel) setSelected(hotel.id);
+  }
+  async function refreshListing(saved: boolean) {
+    try { sessionStorage.removeItem('hotel_search_results'); } catch { /* optional cache */ }
+    openListing();
+    setData(undefined);
+    setNotice(saved ? 'Details and photos saved.' : 'Catalogue refreshed. Review the latest details before editing.');
+    try {
+      setData(await catalogue());
+    } catch {
+      setError((saved ? 'Changes saved. ' : '') + 'Could not reload the catalogue.');
+    }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,6 +145,10 @@ export default function Catalogue() {
     } finally { setBusy(false); }
   }
   if (!data) return <div role="status">{error || 'Loading properties…'} {error && <button onClick={() => { setError(''); setAttempt(n => n + 1); }}>Retry</button>}</div>;
+  if (listing) return <ListingEditor owner={owner} listing={listing} cancel={() => openListing()} refresh={refreshListing}
+    readFields={fields => listing.kind === 'property' ? propertyFields(reader(fields)) : roomFields(reader(fields))}>
+    {listing.kind === 'property' ? <PropertyFields hotel={listing.item} /> : <RoomFields room={listing.item} title={hotel!.name} />}
+  </ListingEditor>;
   const publish = edit?.kind !== 'rate' || !edit.room.is_active;
   return <div className="studio">
     <div className="studio-top">
@@ -127,7 +158,7 @@ export default function Catalogue() {
       {edit ? <button disabled={busy} onClick={() => open()}>← Back to properties</button> :
         <button className="primary-btn" onClick={() => open({ kind: 'property' })}>+ New property</button>}
     </div>
-    {notice && <p className="studio-success" role="status">{notice} <Link to={`/hotels/${selected}`}>View as guest →</Link></p>}
+    {notice && <p className="studio-success" role="status">{notice} {rooms.some(r => r.is_active) && <Link to={`/hotels/${selected}`}>View as guest →</Link>}</p>}
     {!edit ? <>
       <div className="studio-stats">{data.hotels.length} properties · {data.rooms.length - draftCount} published stays · {draftCount} drafts</div>
       <section className="studio-panel">
@@ -137,7 +168,10 @@ export default function Catalogue() {
         {hotel && <div className="studio-property"><div className="studio-photo"><PropertyImage hotel={hotel} /></div>
           <div><small>{PROPERTY_TYPE_LABEL[hotel.property_type]}</small><h2>{hotel.name}</h2>
             <p><Icon name="pin" size={16} /> {hotel.address}, {hotel.city}, {hotel.country}</p></div>
-          <button onClick={() => open({ kind: 'unit', hotel })}>+ Add accommodation</button>
+          <div className="studio-actions">
+            <button onClick={() => openListing({ kind: 'property', item: hotel })}>Edit property</button>
+            <button onClick={() => open({ kind: 'unit', hotel })}>+ Add accommodation</button>
+          </div>
         </div>}
         {rooms.map(room => {
           const rate = rateFor(room);
@@ -145,13 +179,19 @@ export default function Catalogue() {
             <div><strong>{ACCOMMODATION_TYPE_LABEL[room.accommodation_type]} {room.room_number} · {room.room_type}</strong>
               <p>{room.capacity} guests · {room.size} m² · {room.is_active ? 'Published' : 'Draft'}</p></div>
             <div>{rate ? <><strong>{money(rate.basePrice, rate.currency)}</strong> / night</> : room.is_active ? 'Test rate' : 'No rate'}</div>
-            <button onClick={() => open({ kind:'rate', room })}>{!room.is_active ? 'Finish draft' : rate ? 'Edit rate' : 'Set rate'}</button>
+            <div className="studio-actions">
+              <button onClick={() => openListing({ kind: 'unit', item: room })}>Edit details</button>
+              <button onClick={() => open({ kind:'rate', room })}>{!room.is_active ? 'Finish draft' : rate ? 'Edit rate' : 'Set rate'}</button>
+            </div>
           </div>;
         })}
         {!rooms.length && <p>Add your first accommodation to start taking bookings.</p>}
       </section>
     </> : <form className="studio-editor" onSubmit={submit}>
-      <fieldset disabled={busy}>{edit.kind !== 'rate' ? <Details edit={edit} /> :
+      <fieldset disabled={busy}>{edit.kind !== 'rate' ? <>
+        {edit.kind === 'property' && <PropertyFields />}
+        <RoomFields title={edit.kind === 'property' ? 'First accommodation' : edit.hotel.name} />
+      </> :
         <section className="studio-panel"><small>{hotel?.name}</small><h2>{edit.room.room_number} · {edit.room.room_type}</h2>
           <p>{edit.room.is_active ? 'Published' : 'Draft'} · {currentRate ? money(currentRate.basePrice, currency) + ' per night' : 'No custom rate yet'}</p>
           <p>New bookings use the updated price. Existing bookings keep their original total.</p></section>}
