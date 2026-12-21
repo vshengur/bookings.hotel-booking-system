@@ -37,7 +37,7 @@ spec:
           value: studio-1221-08
           forceString: true
         - name: imageTags.booking-frontend
-          value: studio-1221-08
+          value: budget-1221-09
           forceString: true
   destination:
     server: https://kubernetes.default.svc

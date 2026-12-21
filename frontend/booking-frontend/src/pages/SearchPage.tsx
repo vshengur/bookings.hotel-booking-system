@@ -3,7 +3,8 @@ import GuestsField from '../components/GuestsField';
 import FeaturedHotels from '../components/FeaturedHotels';
 import PropertyImage from '../components/PropertyImage';
 import { maxStay, useNightlyRate } from '../useNightlyRate';
-import { useEffect, useState } from 'react';
+import { defaultPrices, groupStays, validBudget, type PriceFilter } from '../stayPrices';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getHotels, getMyBookings, searchAllRooms } from '../api/gateway';
 import { useSearch } from '../useSearch';
@@ -22,6 +23,7 @@ interface SavedResults {
   searched: boolean;
   expandedHotels: number[];
   page?: number;
+  filters?: PriceFilter;
 }
 
 function readResults(criteria: string): SavedResults {
@@ -34,20 +36,13 @@ function readResults(criteria: string): SavedResults {
 }
 
 function datesOverlap(aIn: string, aOut: string, bIn: string, bOut: string): boolean { return aIn < bOut && aOut > bIn; }
-function groupByHotel(rooms: Room[]): Room[][] {
-  return Array.from(rooms.reduce((groups, room) => {
-    const key = room.hotel?.id ?? room.hotel_id ?? 0;
-    groups.set(key, [...(groups.get(key) ?? []), room]);
-    return groups;
-  }, new Map<number, Room[]>()).values());
-}
 export default function SearchPage() {
   const { state } = useLocation();
   const pricing = useNightlyRate();
   function formatPrice(room: Room) {
     if (pricing.error) return 'Price unavailable';
     if (!pricing.ready) return 'Loading price…';
-    const { total, amounts, currency, simulated } = pricing.rate(room);
+    const { total, amounts, currency, simulated } = rates.get(room.id)!;
     return `${total.toFixed(2)} ${currency} · ${amounts.length} ${amounts.length === 1 ? 'night' : 'nights'}${simulated ? ' (test rate)' : ''}`;
   }
   const { params, setParams } = useSearch();
@@ -61,6 +56,12 @@ export default function SearchPage() {
   const [searched, setSearched] = useState(savedResults.searched);
   const [expandedHotels, setExpandedHotels] = useState<number[]>(savedResults.expandedHotels ?? []);
   const [page, setPage] = useState(savedResults.page ?? 1);
+  const [filters, setFilters] = useState(savedResults.filters ?? defaultPrices);
+  function updatePrices(next: PriceFilter) {
+    setFilters(next);
+    setPage(1);
+    setExpandedHotels([]);
+  }
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
 
@@ -80,9 +81,9 @@ export default function SearchPage() {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(RESULTS_KEY, JSON.stringify({ rooms, criteria, searched, expandedHotels, page }));
+      sessionStorage.setItem(RESULTS_KEY, JSON.stringify({ rooms, criteria, searched, expandedHotels, page, filters }));
     } catch { /* Search remains usable without browser storage. */ }
-  }, [rooms, criteria, searched, expandedHotels, page]);
+  }, [rooms, criteria, searched, expandedHotels, page, filters]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault(); setError(''); setConflictBookings([]); setRooms([]); setSearched(false); setExpandedHotels([]); setPage(1); setLoading(true);
@@ -99,6 +100,7 @@ export default function SearchPage() {
   }
   function clearResults() {
     setSearched(false);
+    setFilters(defaultPrices);
     setRooms([]);
     setConflictBookings([]);
     setError('');
@@ -109,7 +111,17 @@ export default function SearchPage() {
     setParams(updated);
     clearResults();
   }
-  const hotelGroups = groupByHotel(rooms);
+  const { ready, rate } = pricing;
+  const rates = useMemo(() => new Map(ready ? rooms.map(room => [room.id, rate(room)] as const) : []),
+    [rooms, rate, ready]);
+  const currencies = [...new Set(Array.from(rates.values(), value => value.currency))].sort();
+  const currency = filters.currency || (currencies.length === 1 ? currencies[0] : '');
+  const nights = rates.get(rooms[0]?.id)?.amounts.length;
+  const valid = validBudget(filters);
+  const active = !!(filters.min || filters.max || filters.currency || filters.order !== 'default');
+  const applied = ready && valid && currency && active ? { ...filters, currency } : defaultPrices;
+  const waitingForBudget = active && !ready && !pricing.error;
+  const hotelGroups = waitingForBudget ? [] : groupStays(rooms, rates, applied);
   const totalPages = Math.ceil(hotelGroups.length / HOTELS_PER_PAGE);
   const currentPage = Math.max(1, Math.min(page, totalPages || 1));
   const visibleHotels = hotelGroups.slice((currentPage - 1) * HOTELS_PER_PAGE, currentPage * HOTELS_PER_PAGE);
@@ -159,17 +171,41 @@ export default function SearchPage() {
     {loading && <div className="search-loading" role="status">Checking availability…</div>}
     {!searched && !loading && !error && <FeaturedHotels hotels={hotels} />}
     {searched && <div className="section-line">
-      <h2 aria-live="polite">{hotelGroups.length ? `${hotelGroups.length} ${hotelGroups.length === 1 ? 'property' : 'properties'} available` : 'No available stays'}</h2>
+      <h2 aria-live="polite">{waitingForBudget ? 'Checking your budget…' : hotelGroups.length ? `${hotelGroups.length} ${hotelGroups.length === 1 ? 'property' : 'properties'} available` : rooms.length ? 'No stays match your budget' : 'No available stays'}</h2>
       <button className="back-btn" onClick={clearResults}>Back to explore</button>
     </div>}
+    {searched && rooms.length > 0 && (pricing.error ?
+      <p className="hint" role="alert">Prices unavailable. Showing all options without filters. <button onClick={pricing.reload}>Retry prices</button></p> :
+      !ready ? <p className="hint" role="status">Checking stay totals…</p> :
+      <section className="price-controls" aria-label="Filter by stay total">
+        <div><strong>Stay total</strong><span>Per room · {nights} {nights === 1 ? 'night' : 'nights'}</span></div>
+        {(currencies.length > 1 || (filters.currency && !currencies.includes(filters.currency))) &&
+          <label>Currency<select value={filters.currency} onChange={e => updatePrices({ ...defaultPrices, currency: e.target.value })}>
+            <option value="">All</option>{Array.from(new Set([...currencies, filters.currency])).filter(Boolean).map(c => <option key={c}>{c}</option>)}
+          </select></label>}
+        {(['min', 'max'] as const).map(key => <label key={key}>{key === 'min' ? 'Min' : 'Max'} {currency}
+          <input inputMode="decimal" placeholder={key === 'min' ? '0' : 'Any'} disabled={!currency} value={filters[key]}
+            aria-invalid={!valid} onChange={e => updatePrices({ ...filters, [key]: e.target.value.replace(',', '.') })} />
+        </label>)}
+        <label className="price-order">Sort properties<select disabled={!currency} value={filters.order}
+          onChange={e => updatePrices({ ...filters, order: e.target.value as PriceFilter['order'] })}>
+          <option value="default">Default order</option><option value="low">Lowest price first</option><option value="high">Highest price first</option>
+        </select></label>
+        <button disabled={!active} onClick={() => updatePrices(defaultPrices)}>Reset</button>
+        {!currency && <p>Choose a currency to compare prices.</p>}
+        {!valid && <p className="error" role="alert">Use up to two decimals and a maximum at least as high as the minimum. Showing all stays.</p>}
+      </section>)}
+    {searched && rooms.length > 0 && !waitingForBudget && !hotelGroups.length && <p className="hint">Try a wider range or reset the price filters.</p>}
     {searched && !rooms.length && <p className="hint">Try different dates, fewer guests or another destination.</p>}
     {pagination}
     <div className="hotel-results" key={currentPage}>{visibleHotels.map(hotelRooms => {
-      const hotel = hotelRooms[0].hotel; const hotelId = hotel.id; const preview = hotelRooms.slice(0, 3);
-      const best = hotelRooms.reduce((a, b) => pricing.rate(a).total <= pricing.rate(b).total ? a : b);
-      const singleCurrency = hotelRooms.every(room => pricing.rate(room).currency === pricing.rate(best).currency);
+      const hotel = hotelRooms[0].hotel; const hotelId = hotel.id;
+      const best = ready ? hotelRooms.reduce((a, b) => rates.get(a.id)!.total <= rates.get(b.id)!.total ? a : b) : hotelRooms[0];
+      const singleCurrency = !ready || hotelRooms.every(room => rates.get(room.id)!.currency === rates.get(best.id)!.currency);
+      const preview = hotelRooms.slice(0, 3);
+      if (ready && singleCurrency && !preview.includes(best)) preview[2] = best;
       return <article key={hotelId} className="hotel-result-card">
-        <Link to={`/hotels/${hotelId}`} className="hotel-card-link">
+        <Link to={`/hotels/${hotelId}`} state={{ prices: applied }} className="hotel-card-link">
           <div className="hotel-card-image"><PropertyImage hotel={hotel} /></div>
           <div className="hotel-card-info">
             <span className="hotel-card-eyebrow">{PROPERTY_TYPE_LABEL[hotel.property_type] ?? 'Property'} · {hotel.city}, {hotel.country}</span>

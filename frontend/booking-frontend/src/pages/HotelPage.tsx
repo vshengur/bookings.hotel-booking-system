@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 import { ProfileContext } from '../useProfile';
 import { useRoomOrder } from '../useRoomOrder';
@@ -9,6 +9,7 @@ import { useNightlyRate } from '../useNightlyRate';
 import { ACCOMMODATION_TYPE_LABEL, type Room } from '../types';
 import { previewUrl } from '../photo';
 import Icon from '../components/Icon';
+import { defaultPrices, withinBudget, type PriceFilter } from '../stayPrices';
 import StayPrice from '../components/StayPrice';
 
 export default function HotelPage() {
@@ -25,9 +26,18 @@ export default function HotelPage() {
   const preferredType = preferences?.roomType.toLowerCase();
   const floorDirection = preferences?.floor === 'high' ? -1 : preferences?.floor === 'low' ? 1 : 0;
   const personalised = Boolean(preferredType || floorDirection);
-  const ordered = personalised ? rooms?.slice().sort((a, b) =>
+  const { state } = useLocation();
+  const [showAll, setShowAll] = useState(false);
+  const prices: PriceFilter = state?.prices ?? defaultPrices;
+  const hasBudget = !showAll && !!(prices.min || prices.max || prices.currency);
+  const filtered = hasBudget && pricing.ready;
+  const matching = filtered ? rooms?.filter(room => {
+    const rate = pricing.rate(room);
+    return withinBudget(rate.total, rate.currency, prices);
+  }) : rooms;
+  const ordered = personalised ? matching?.slice().sort((a, b) =>
     Number(b.room_type.toLowerCase() === preferredType) - Number(a.room_type.toLowerCase() === preferredType)
-    || floorDirection * (a.floor - b.floor)) : rooms;
+    || floorDirection * (a.floor - b.floor)) : matching;
 
   useEffect(() => {
     let current = true;
@@ -52,11 +62,18 @@ export default function HotelPage() {
         {hotel.images.map(image => <img key={image.id} src={previewUrl(image.url, 1400)} alt={image.title || hotel.name} />)}
       </div>}
       <h2>Available accommodation</h2>
+      {hasBudget && !pricing.ready && (pricing.error
+        ? <p role="alert">Prices unavailable. Showing all rooms. <button onClick={pricing.reload}>Retry prices</button></p>
+        : <p role="status">Checking your budget…</p>)}
+      {filtered && rooms?.length !== matching?.length && <div className="price-summary">
+        <span>{matching?.length ? 'Showing stays within your budget' : 'No stays match your budget'} · {prices.min || '0'} – {prices.max || 'Any'} {prices.currency}</span>
+        <button onClick={() => setShowAll(true)}>Show all rooms</button>
+      </div>}
       {personalised && <p className="room-order-note">Sorted by your room preferences. <Link to="/profile">Manage in profile</Link></p>}
       <p className="hint">{params.checkIn} → {params.checkOut} · {params.adults + params.children} guest{params.adults + params.children === 1 ? '' : 's'}</p>
     </>}
     <div className="room-list">
-      {ordered?.map(room => {
+      {(!hasBudget || pricing.ready || pricing.error) && ordered?.map(room => {
         const photo = room.images?.find(image => image.is_primary) ?? room.images?.[0];
         const price = pricing.ready ? pricing.rate(room) : null;
         return <button key={room.id} className="room-card" onClick={() => navigate(`/rooms/${room.id}`)}>

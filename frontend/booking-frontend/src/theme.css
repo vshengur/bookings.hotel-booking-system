@@ -375,3 +375,28 @@ body:has(.lightbox-overlay[open]) { overflow: hidden; }
   .search-form input[type="date"] { font-size: .89rem; }
   .section-line > span { display: none; }
 }
+
+.price-controls, .price-summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .85rem;
+  background: white; border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: var(--shadow); margin: 1rem 0 1.5rem; padding: 1rem 1.25rem;
+}
+.price-controls > div { flex: 1 1 140px; }
+.price-controls strong { font: 500 1.4rem var(--serif); color: var(--ink); }
+.price-controls span { display: block; font-size: .85rem; color: var(--muted); margin-top: .2rem; }
+.price-controls label { flex: 1 1 105px; min-width: 0; font-size: .8rem; font-weight: 600; color: var(--sea); }
+.price-controls .price-order { flex-basis: 180px; }
+.price-controls :is(select, input) {
+  width: 100%; display: block; padding: .65rem; min-height: 44px; margin-top: .3rem; font-size: 1rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px; color: var(--ink);
+}
+.price-controls input[aria-invalid=true] { border-color: #ac3020; }
+.price-controls button { align-self: flex-end; min-height: 44px; }
+.price-controls p { flex: 1 0 100%; margin: 0; }
+.price-summary { justify-content: space-between; }
+@media (max-width: 640px) {
+  .price-controls { padding: .9rem; gap: .7rem; }
+  .price-controls > div { flex-basis: 100%; display: flex; justify-content: space-between; align-items: center; }
+  .price-controls .price-order { flex-basis: 160px; }
+  .price-controls label:has(select):not(.price-order) { flex-basis: 100%; }
+}
