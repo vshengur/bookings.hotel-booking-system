@@ -21,20 +21,22 @@ if ($result.StatusCode -ne 400 -or ($result.Content | ConvertFrom-Json).error -n
 Write-Host 'PASS Google login URL, client ID, callback, state cookie and mismatched state rejection.'
 
 if ($CheckCatalogue) {
-    foreach ($suffix in 'managers','validate-catalogue') {
+    foreach ($suffix in 'managers','validate-catalogue','property-roles') {
         $response=Invoke-WebRequest @request -Uri "$base/api/auth/$suffix"
         if ($response.StatusCode -ne 401) { throw "GET /api/auth/$suffix expected 401." }
         Write-Host "PASS anonymous GET /api/auth/$suffix returned 401."
     }
+    $response=Invoke-WebRequest @request -Method PUT -Uri "$base/api/auth/property-roles/0"
+    if ($response.StatusCode -ne 401) { throw 'PUT property-roles expected 401.' }
     # Pace the additional checks within the local gateway's 10 requests/s budget.
     Start-Sleep -Seconds 1
     foreach ($route in 'GET /api/rooms/catalogue','POST /api/rooms/catalogue','POST /api/rooms/0/publish',
         'GET /api/rooms/catalogue/properties/0/managers','PUT /api/rooms/catalogue/properties/0/managers/0',
-        'DELETE /api/rooms/catalogue/properties/0/managers/0',
+        'DELETE /api/rooms/catalogue/properties/0/managers/0','GET /api/rooms/catalogue/managers/0/properties',
         'PUT /api/rooms/catalogue/properties/0','PUT /api/rooms/catalogue/units/0',
         'GET /api/rooms/catalogue/units/0/calendar','POST /api/rooms/catalogue/units/0/blocks',
         'DELETE /api/rooms/catalogue/units/0/blocks/0',
-        'POST /api/pricing/room-price','PUT /api/pricing/room-price/0','PUT /api/pricing/room-price/0/calendar') {
+        'POST /api/pricing/room-price/batch','POST /api/pricing/room-price','PUT /api/pricing/room-price/0','PUT /api/pricing/room-price/0/calendar') {
         $method, $path = $route.Split(' ')
         $response = Invoke-WebRequest @request -Uri "$base$path" -Method $method
         if ($response.StatusCode -ne 403) { throw "$route expected 403, got $($response.StatusCode)" }

@@ -104,6 +104,7 @@ server {
     root /usr/share/nginx/html;
     $start
     $bookingProxy
+    location /api/auth/property-roles { proxy_pass http://auth-service:8080/property-roles; }
     location = /api/auth/managers { proxy_pass http://auth-service:8080/managers; }
     location /api/rooms { proxy_pass http://room-service:8083; }
     location /api/hotels { proxy_pass http://room-service:8083; }
@@ -174,6 +175,18 @@ server {
     $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
     $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
     if (@(Invoke-CatalogueCheck GET $access 200).Count -ne 1) { throw 'Duplicate assignment' }
+    $roles='/api/auth/property-roles'
+    $assignments="/api/rooms/catalogue/managers/$ava/properties"
+    $adminId=Invoke-CatalogueSql auth_test "SELECT user_id FROM users WHERE email='admin@example.invalid'"
+    $demote=@{role='guest';version=''}
+    $null=Invoke-CatalogueCheck GET $roles 403 -Token $guest
+    $null=Invoke-CatalogueCheck GET $assignments 403 -Token $first
+    $null=Invoke-CatalogueCheck PUT "$roles/$ava" 403 $demote $second
+    $null=Invoke-CatalogueCheck PUT "$roles/$adminId" 403 $demote
+    $null=Invoke-CatalogueCheck PUT "$roles/$guestId" 400 @{role='admin';version=''}
+    $null=Invoke-CatalogueCheck PUT "$roles/$ava" 400 @{role='guest'}
+    $blocked=Invoke-CatalogueCheck PUT "$roles/$ava" 409 $demote
+    if ($blocked.code -ne 'properties_assigned' -or (Invoke-CatalogueCheck GET $assignments 200) -ne $room.hotel_id) { throw 'Missing assignment guard' }
     $null=Invoke-CatalogueCheck DELETE "$access/$ava" 403 -Token $first
     $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 403 $draft $first
     $null=Invoke-CatalogueCheck PUT $propertyPath 404 $hotelEdit $second
@@ -282,10 +295,42 @@ server {
     $null=Invoke-CatalogueCheck GET "$unitPath/calendar" 404 -Token $first
     $null=Invoke-CatalogueCheck PUT $calendarPath 404 $override $first
     $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
-    Invoke-CatalogueSql auth_test "UPDATE users SET role='guest' WHERE user_id='$ava'"
-    $null=Invoke-CatalogueCheck GET /api/rooms/catalogue 403 -Token $first
-    $null=Invoke-CatalogueCheck PUT $calendarPath 403 $override $first
-    Invoke-CatalogueSql auth_test "UPDATE users SET role='manager' WHERE user_id='$ava'"
+    $old=New-CatalogueSession manager maya
+    $people=Invoke-CatalogueCheck GET $roles 200
+    $maya=($people | Where-Object email -eq 'maya@example.invalid').id
+    if (!$maya -or $people.id -contains $adminId) { throw 'Invalid role directory' }
+    $null=Invoke-CatalogueCheck PUT "$roles/$maya" 204 $demote
+    $null=Invoke-CatalogueCheck GET /api/rooms/catalogue 403 -Token $old
+    $null=Invoke-CatalogueCheck PUT "$roles/$maya" 409 @{role='manager';version=''}
+    $version=((Invoke-CatalogueCheck GET $roles 200) | Where-Object id -eq $maya).version
+    if (!$version) { throw 'Missing role version' }
+    $null=Invoke-CatalogueCheck PUT "$roles/$maya" 204 @{role='manager';version=$version}
+    $null=Invoke-CatalogueCheck GET /api/rooms/catalogue 403 -Token $old
+    $null=Invoke-CatalogueCheck PUT $calendarPath 403 $override $old
+
+    $batchPath='/api/pricing/room-price/batch'
+    $c2=($viewB.rooms | Where-Object room_number -eq 'C2').id
+    $extra.room.room_number='C3'
+    $c3=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
+    $batch=@{roomIds=@($c2,$c3.id);basePrice=111.25}
+    $null=Invoke-CatalogueCheck POST $batchPath 403 $batch $guest
+    $null=Invoke-CatalogueCheck POST $batchPath 404 @{roomIds=@($id,$c2);basePrice=110} $second
+    $null=Invoke-CatalogueCheck POST $batchPath 400 @{roomIds=@($c2,$c2);basePrice=110}
+    $null=Invoke-CatalogueCheck POST $batchPath 400 @{roomIds=@($c2);basePrice=110.001}
+    $null=Invoke-CatalogueCheck POST $batchPath 409 @{roomIds=@($c2,$other.id);basePrice=110} $second
+    $null=Invoke-CatalogueCheck POST $batchPath 204 $batch $second
+    $null=Invoke-CatalogueCheck POST $batchPath 409 $batch
+    foreach ($unit in $batch.roomIds) {
+        $saved=Invoke-CatalogueCheck GET "/api/pricing/room/$unit" 200
+        if ($saved.roomType -ne 'Loft' -or $saved.basePrice -ne 111.25 -or $saved.currency -ne 'EUR') { throw 'Batch rate mismatch' }
+    }
+    if ($Preview) {
+        foreach ($number in 'C4','C5') {
+            $extra.room.room_number=$number
+            $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
+        }
+    }
+    Write-Host 'PASS atomic batch rates and stale manager session after re-grant'
     Write-Host 'PASS manager isolation, room and price ownership, assignment and role revocation'
     if ($CheckBooking) {
         $owner=Invoke-CatalogueSql auth_test "SELECT user_id FROM users WHERE email='guest@example.invalid'"

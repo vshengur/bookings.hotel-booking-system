@@ -1,6 +1,6 @@
 # Доступ в PoC
 
-Пути указаны относительно gateway. Вход через Google. auth-service выдаёт JWT на 24 часа. При каждой проверке сверяются sub, email и роль с действующей записью users. После удаления старый токен отклоняется, даже если тот же адрес зарегистрирован заново. До запуска проверить ранее созданные записи admin, поскольку раньше CRUD не требовал входа. Для немедленного отзыва старых JWT сменить JWT_SECRET.
+Пути указаны относительно gateway. Вход через Google. auth-service выдаёт JWT на 24 часа. При каждой проверке сверяются sub, email, роль и её версия с действующей записью users. После удаления старый токен отклоняется, даже если тот же адрес зарегистрирован заново. До запуска проверить ранее созданные записи admin, поскольку раньше CRUD не требовал входа. Для немедленного отзыва старых JWT сменить JWT_SECRET.
 
 | Метод и путь | Политика и рекомендации |
 |---|---|
@@ -8,6 +8,8 @@
 | GET /api/auth/login, /api/auth/callback | Публичные, callback требует cookie state и код Google |
 | GET /api/auth/validate-token, /api/auth/validate-admin | Валидный Bearer, для второго только admin |
 | GET /api/auth/validate-catalogue | admin или manager. Auth возвращает проверенные sub и role |
+| GET /api/auth/property-roles | Только admin. Имя, почта, UUID, роль и версия действующих гостей и управляющих. Аккаунты в процессе удаления исключены |
+| PUT /api/auth/property-roles/{sub} | Только admin. Переход guest ↔ manager с текущей версией. Нельзя менять себя и администраторов. Оставшиеся назначения и устаревшая версия дают 409, недоступность Room даёт 503 |
 | GET /api/auth/managers, /api/auth/managers/{sub} | Только admin. Список активных управляющих или проверка конкретного назначения по UUID (204 либо 404) |
 | DELETE /api/auth/me | Только гость с ролью `guest` или пустой ролью Google. Подтверждение в JSON, владелец из сессии. Для admin и manager ответ 403. При 202 сессия отозвана и обработка продолжится в фоне, при 204 удаление завершено. [Правила](services/guest-service/README.md#удаление-аккаунта) |
 | GET /internal/guests/me/closure | Только внутри сети в Booking. Проверяет маркер закрытия для sub, не запускает удаление |
@@ -23,6 +25,7 @@
 | GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |
 | GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
 | GET /api/rooms/catalogue | admin видит весь каталог, manager видит только назначенные объекты, их номера и черновики |
+| GET /api/rooms/catalogue/managers/:sub/properties | Только admin. Идентификаторы всех объектов управляющего, включая неопубликованные |
 | GET /api/rooms/catalogue/properties/:id/managers | Только admin. Список назначенных UUID |
 | PUT, DELETE /api/rooms/catalogue/properties/:id/managers/:sub | Только admin. Назначить действующего manager или снять назначение. Повторный запрос безопасен |
 | GET /internal/units/:id/rate-access | Внутренний маршрут Room для Pricing. Проверяет Bearer и доступ к номеру. Через Gateway не публикуется |
@@ -36,6 +39,8 @@
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
 | GET /api/pricing/active, /api/pricing/room/{roomId} и POST /api/pricing/calculate | Публичные |
+| POST /api/pricing/room-price/batch | admin или manager всех указанных объектов. От 1 до 100 разных номеров, одна базовая цена в EUR. 404 при недоступном номере, 409 при существующем тарифе. Сохранение одной транзакцией |
+| POST /internal/units/rate-access | Внутри сети Room проверяет Bearer исходного admin или manager и возвращает типы номеров, только если доступен весь список |
 | POST /api/pricing/room-price и PUT /api/pricing/room-price/{id} | admin или назначенный manager. Изменение номера в запросе не меняет владельца тарифа |
 | DELETE /api/pricing/room-price/{id} и деактивация через PUT | Только admin |
 | PUT /api/pricing/room-price/{id}/calendar | admin или назначенный manager. Pricing проверяет роль и версию тарифа. Периоды и расчёт по ночам доступны публично через существующие GET и POST /api/pricing/calculate |
