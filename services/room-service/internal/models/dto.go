@@ -125,6 +125,18 @@ type SearchRoomsRequest struct {
 	SortBy            string     `form:"sortBy"` // price_asc, price_desc, capacity_asc, capacity_desc
 }
 
+type DateRange struct {
+	Start string `json:"start" binding:"required"`
+	End   string `json:"end" binding:"required"`
+}
+
+// Only manual closures expose an ID. Booking and guest identifiers stay private.
+type CalendarPeriod struct {
+	DateRange
+	Status  string `json:"status"`
+	BlockID int64  `json:"block_id,omitempty"`
+}
+
 // CheckAvailabilityRequest represents the request to check room availability
 // RoomID is populated from the URL path parameter, not from the query string.
 type CheckAvailabilityRequest struct {

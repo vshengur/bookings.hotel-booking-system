@@ -33,7 +33,7 @@ func catalogueError(c *gin.Context, err error) {
 	}
 }
 
-func saveListing[T any](c *gin.Context, edit func(int64, *T) error) {
+func saveCatalogueChange[T any](c *gin.Context, edit func(int64, *T) error) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	var input T
 	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 192<<10))
@@ -50,8 +50,38 @@ func saveListing[T any](c *gin.Context, edit func(int64, *T) error) {
 	c.Status(204)
 }
 
-func (h *RoomHandler) EditProperty(c *gin.Context) { saveListing(c, h.service.EditProperty) }
-func (h *RoomHandler) EditUnit(c *gin.Context)     { saveListing(c, h.service.EditUnit) }
+func (h *RoomHandler) EditProperty(c *gin.Context) { saveCatalogueChange(c, h.service.EditProperty) }
+func (h *RoomHandler) EditUnit(c *gin.Context)     { saveCatalogueChange(c, h.service.EditUnit) }
+func (h *RoomHandler) BlockDates(c *gin.Context)   { saveCatalogueChange(c, h.service.BlockDates) }
+
+func (h *RoomHandler) Calendar(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	roomID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || roomID <= 0 {
+		c.Status(400)
+		return
+	}
+	periods, err := h.service.Calendar(roomID)
+	if err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.JSON(200, periods)
+}
+
+func (h *RoomHandler) ReopenDates(c *gin.Context) {
+	roomID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	blockID, blockErr := strconv.ParseInt(c.Param("block"), 10, 64)
+	if err != nil || blockErr != nil || roomID <= 0 || blockID <= 0 {
+		c.Status(400)
+		return
+	}
+	if err = h.service.ReopenDates(roomID, blockID); err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.Status(204)
+}
 
 func (h *RoomHandler) Catalogue(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")

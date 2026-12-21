@@ -32,7 +32,9 @@ type RoomRepository interface {
 	ReserveRoom(roomID int64, checkIn, checkOut time.Time, bookingReference string, reservedUntil time.Time) (*models.RoomAvailability, error)
 	ReleaseRoom(roomID int64, bookingReference string) error
 	ConfirmRoom(roomID int64, bookingReference string) error
-	GetAvailabilities(roomID int64, checkIn, checkOut time.Time) ([]models.RoomAvailability, error)
+	Calendar(roomID int64, today time.Time) ([]models.RoomAvailability, error)
+	BlockDates(roomID int64, start, end time.Time) error
+	ReopenDates(roomID, blockID int64) error
 	CleanupExpiredReservations() error
 }
 
@@ -168,12 +170,7 @@ func (r *roomRepository) Search(req *models.SearchRoomsRequest) ([]models.Room, 
 
 	// Filter by availability if dates are provided
 	if req.CheckIn != nil && req.CheckOut != nil {
-		// Subquery to find rooms that have conflicting reservations
-		subQuery := r.db.Model(&models.RoomAvailability{}).
-			Select("room_id").
-			Where("status IN ?", []string{models.AvailabilityStatusReserved, models.AvailabilityStatusOccupied}).
-			Where("reserved_until IS NULL OR reserved_until > ?", time.Now().UTC()).
-			Where("(check_in_date < ? AND check_out_date > ?)", req.CheckOut.UTC(), req.CheckIn.UTC())
+		subQuery := conflicts(r.db, *req.CheckIn, *req.CheckOut, time.Now().UTC()).Select("room_id")
 
 		query = query.Where("rooms.id NOT IN (?)", subQuery)
 	}
@@ -237,12 +234,7 @@ func (r *roomRepository) Search(req *models.SearchRoomsRequest) ([]models.Room, 
 // CheckAvailability checks if a room is available for the given dates
 func (r *roomRepository) CheckAvailability(roomID int64, checkIn, checkOut time.Time) (bool, error) {
 	var count int64
-	err := r.db.Model(&models.RoomAvailability{}).
-		Where("room_id = ?", roomID).
-		Where("status IN ?", []string{models.AvailabilityStatusReserved, models.AvailabilityStatusOccupied}).
-		Where("reserved_until IS NULL OR reserved_until > ?", time.Now().UTC()).
-		Where("check_in_date < ? AND check_out_date > ?", checkOut.UTC(), checkIn.UTC()).
-		Count(&count).Error
+	err := conflicts(r.db, checkIn, checkOut, time.Now().UTC()).Where("room_id = ?", roomID).Count(&count).Error
 
 	if err != nil {
 		return false, err
@@ -271,8 +263,7 @@ func (r *roomRepository) ReserveRoom(roomID int64, checkIn, checkOut time.Time, 
 		if !reservedUntil.After(now) {
 			return fmt.Errorf("%w: hold expiry must be in the future", models.ErrInvalidReservation)
 		}
-		if err := tx.Where("room_id = ? AND status = ? AND reserved_until <= ?", roomID, models.AvailabilityStatusReserved, now).
-			Delete(&models.RoomAvailability{}).Error; err != nil {
+		if err := removeExpiredHolds(tx, roomID, now); err != nil {
 			return err
 		}
 		// A retry must return the original hold without extending its lifetime.
@@ -290,9 +281,7 @@ func (r *roomRepository) ReserveRoom(roomID int64, checkIn, checkOut time.Time, 
 			return fmt.Errorf("%w: accommodation is not published", models.ErrReservationConflict)
 		}
 		var count int64
-		if err := tx.Model(&models.RoomAvailability{}).Where("room_id = ?", roomID).
-			Where("status IN ?", []string{models.AvailabilityStatusReserved, models.AvailabilityStatusOccupied}).
-			Where("check_in_date < ? AND check_out_date > ?", checkOut, checkIn).Count(&count).Error; err != nil {
+		if err := conflicts(tx, checkIn, checkOut, now).Where("room_id = ?", roomID).Count(&count).Error; err != nil {
 			return err
 		}
 		if count != 0 {
@@ -325,20 +314,6 @@ func (r *roomRepository) ConfirmRoom(roomID int64, bookingReference string) erro
 func (r *roomRepository) ReleaseRoom(roomID int64, bookingReference string) error {
 	return r.db.Where("room_id = ? AND booking_reference = ?", roomID, bookingReference).
 		Delete(&models.RoomAvailability{}).Error
-}
-
-// GetAvailabilities retrieves availabilities for a room in a date range
-func (r *roomRepository) GetAvailabilities(roomID int64, checkIn, checkOut time.Time) ([]models.RoomAvailability, error) {
-	var availabilities []models.RoomAvailability
-	err := r.db.Where("room_id = ?", roomID).
-		Where("check_in_date < ? AND check_out_date > ?", checkOut, checkIn).
-		Find(&availabilities).Error
-
-	if err != nil {
-		return nil, err
-	}
-
-	return availabilities, nil
 }
 
 // CleanupExpiredReservations removes expired temporary reservations

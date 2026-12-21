@@ -36,9 +36,10 @@ function New-CatalogueSession([string]$Role) {
     $signature = [Security.Cryptography.HMACSHA256]::HashData([Text.Encoding]::UTF8.GetBytes($secret),[Text.Encoding]::UTF8.GetBytes($unsigned))
     return $unsigned + '.' + (ConvertTo-CatalogueBase64 $signature)
 }
-function Invoke-CatalogueCheck([string]$Method,[string]$Path,[int]$Expected,[object]$Body=$null,[string]$Token=$admin) {
+function Invoke-CatalogueCheck([string]$Method,[string]$Path,[int]$Expected,[object]$Body=$null,[string]$Token=$admin,[switch]$Inventory) {
     $params = @{Uri="$base$Path"; Method=$Method; NoProxy=$true; SkipHttpErrorCheck=$true; TimeoutSec=10}
     if ($Token) { $params.Headers=@{Authorization="Bearer $Token"} }
+    if ($Inventory) { $params.Headers=@{'X-Service-Key'=$secret} }
     if ($Body) { $params.Body=($Body | ConvertTo-Json -Compress -Depth 7); $params.ContentType='application/json' }
     $res=Invoke-WebRequest @params
     if ($res.StatusCode -ne $Expected) { throw "$Method $Path expected $Expected, got $($res.StatusCode)" }
@@ -147,6 +148,39 @@ server {
     $price=Invoke-CatalogueCheck GET "/api/pricing/room/$id" 200 -Token ''
     if ($updated.rooms[0].images -or $updated.rooms[0].hotel.images.Count -ne 1 -or
         $updated.rooms[0].capacity -ne 3 -or $price.basePrice -ne 132.75) { throw 'Unexpected edit side effects' }
+    $startDay=[datetime]::UtcNow.Date.AddDays(7)
+    $dates=@{start=$startDay.ToString('yyyy-MM-dd');end=$startDay.AddDays(3).ToString('yyyy-MM-dd')}
+    $reservation=@{check_in=$dates.start+'T00:00:00Z';check_out=$dates.end+'T00:00:00Z';booking_reference='fixture-only'}
+    $query="checkIn=$($reservation.check_in)&checkOut=$($reservation.check_out)"
+    $availability="/api/rooms/$id/availability?$query"
+    $search="/api/rooms/search?hotelId=$($room.hotel_id)&$query"
+    $null=Invoke-CatalogueCheck GET "$unitPath/calendar" 403 -Token $guest
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 403 $dates $guest
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 400 @{start=$dates.start;end=$dates.start}
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 400 @{start='2000-01-01';end=$dates.end}
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 204 $dates
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 409 $dates
+    $block=Invoke-CatalogueCheck GET "$unitPath/calendar" 200
+    if (!$block.block_id -or $block.status -ne 'blocked' -or $block.start -ne $dates.start -or $block.end -ne $dates.end) { throw 'Missing calendar block' }
+    if ((Invoke-CatalogueCheck GET $availability 200 -Token '').is_available -or
+        (Invoke-CatalogueCheck GET $search 200 -Token '').rooms.Count) { throw 'Closed dates available to guests' }
+    $null=Invoke-CatalogueCheck POST "/api/rooms/$id/reserve" 409 $reservation -Inventory
+    $reopen="$unitPath/blocks/$($block.block_id)"
+    $null=Invoke-CatalogueCheck DELETE $reopen 403 -Token $guest
+    $null=Invoke-CatalogueCheck DELETE $reopen 204
+    $null=Invoke-CatalogueCheck DELETE $reopen 404
+    if (!(Invoke-CatalogueCheck GET $availability 200 -Token '').is_available -or
+        (Invoke-CatalogueCheck GET $search 200 -Token '').rooms.Count -ne 1) { throw 'Reopened dates unavailable' }
+    $hold=Invoke-CatalogueCheck POST "/api/rooms/$id/reserve" 201 $reservation -Inventory
+    foreach($state in 'held','booked') {
+        if ($state -eq 'booked') { $null=Invoke-CatalogueCheck POST "/api/rooms/$id/confirm" 200 $reservation -Inventory }
+        $period=Invoke-CatalogueCheck GET "$unitPath/calendar" 200
+        if ($period.status -ne $state -or (Compare-Object @('end','start','status') @($period.PSObject.Properties.Name))) { throw 'Unexpected calendar disclosure or status' }
+        $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 409 $dates
+        $null=Invoke-CatalogueCheck DELETE "$unitPath/blocks/$($hold.reservation_id)" 404
+    }
+    $null=Invoke-CatalogueCheck POST "/api/rooms/$id/release" 200 $reservation -Inventory
+    if (Invoke-CatalogueCheck GET "$unitPath/calendar" 200) { throw 'Calendar was not cleared' }
     if ($Preview) {
         $marker=New-TemporaryFile
         Write-Host "Test catalogue $base/start . Stop by removing $marker"
