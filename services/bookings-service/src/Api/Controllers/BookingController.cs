@@ -22,7 +22,7 @@ using System.Threading.Tasks;
 namespace BookingService.Api.Controllers
 {
     public record MoneyDto(decimal Amount, string Currency = "EUR");
-    public record BookingLineItemDto(long RoomId, int Adults, int Children, int Nights, MoneyDto PricePerNight);
+    public record BookingLineItemDto(long RoomId, int Adults, int Children, int Nights, MoneyDto PricePerNight, decimal[]? NightlyAmounts = null);
     public record CreateBookingRequest(Guid BookingId, Guid GuestId, DateOnly CheckIn, DateOnly CheckOut, List<BookingLineItemDto> Items, string? PromoCode);
     public record CancelBookingRequest(string? Reason);
 
@@ -58,7 +58,10 @@ namespace BookingService.Api.Controllers
         {
             if (!CanAccess(req.GuestId)) return Results.StatusCode(403);
             var id = req.BookingId == Guid.Empty ? Guid.NewGuid() : req.BookingId;
-            var items = req.Items?.Select(i => i is null ? null! : new CreateBookingItem(i.RoomId, i.Adults, i.Children, i.Nights, i.PricePerNight is null ? null! : new Money(i.PricePerNight.Amount, i.PricePerNight.Currency))).ToList()!;
+            var items = req.Items?.Select(i => i is null ? null! : new CreateBookingItem(
+                i.RoomId, i.Adults, i.Children, i.Nights,
+                i.PricePerNight is null ? null! : new Money(i.PricePerNight.Amount, i.PricePerNight.Currency),
+                i.NightlyAmounts)).ToList()!;
 
             await _sender.Send(new CreateBookingCommand(
                 id, req.GuestId, req.CheckIn, req.CheckOut, items, req.PromoCode));
@@ -102,7 +105,7 @@ namespace BookingService.Api.Controllers
                     b.ConfirmedAtUtc, b.CancelledAtUtc,
                     Items = b.Items.Select(i => new {
                         i.RoomId, i.Adults, i.Children, i.Nights,
-                        NightlyAmount = i.PricePerNight.Amount, i.PricePerNight.Currency
+                        NightlyAmount = i.PricePerNight.Amount, i.PricePerNight.Currency, i.NightlyAmounts, i.SubtotalAmount
                     })
                 }),
                 Payments = payments

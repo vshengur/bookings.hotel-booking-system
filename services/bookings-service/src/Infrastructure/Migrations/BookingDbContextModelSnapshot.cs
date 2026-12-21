@@ -99,6 +99,14 @@ namespace BookingService.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("children");
 
+                    b.Property<decimal[]>("NightlyAmounts")
+                        .HasColumnType("numeric[]")
+                        .HasColumnName("nightly_amounts");
+
+                    b.Property<decimal?>("QuotedTotal")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("quoted_total");
+
                     b.Property<int>("Nights")
                         .HasColumnType("integer")
                         .HasColumnName("nights");

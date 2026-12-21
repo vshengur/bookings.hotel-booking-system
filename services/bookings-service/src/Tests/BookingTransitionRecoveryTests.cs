@@ -79,7 +79,9 @@ public class BookingTransitionRecoveryTests
             return booking;
         }
         var past = Seed(owner, 0, "EUR");
-        past.AddLineItem(102, 1, 0, 2, new Money(10m));
+        var quoted = new[] { 10m, 11.33m };
+        past.AddLineItem(102, 1, 0, 2, new Money(10m), quoted);
+        quoted[1] = 50m;
         var future = Seed(owner, 4, "USD");
         var cancelled = Seed(owner, -1, "EUR");
         cancelled.MarkCancelled("changed plans");
@@ -98,7 +100,10 @@ public class BookingTransitionRecoveryTests
         Assert.That(first.Summary.ConfirmedBookings, Is.EqualTo(2));
         Assert.That(first.Summary.PastStays, Is.EqualTo(1));
         Assert.That(first.Summary.ConfirmedTotals.Select(t => (t.Currency, t.Amount)),
-            Is.EqualTo(new[] { ("EUR", 110.50m), ("USD", 90.50m) }));
+            Is.EqualTo(new[] { ("EUR", 111.83m), ("USD", 90.50m) }));
+        var restored = first.Bookings.Concat(next.Bookings).Single(b => b.Id == past.Id);
+        Assert.That(restored.TotalPrice.Amount, Is.EqualTo(111.83m));
+        Assert.That(restored.Items.Single(i => i.RoomId == 102).NightlyAmounts, Is.EqualTo(new[] { 10m, 11.33m }));
         Assert.That(next.Summary.ConfirmedTotals, Is.EqualTo(first.Summary.ConfirmedTotals));
         Assert.That(future.TotalPrice.Currency, Is.EqualTo("USD"));
         var empty = await repo.GetHistoryAsync(Guid.NewGuid(), today, 1, 20, default);

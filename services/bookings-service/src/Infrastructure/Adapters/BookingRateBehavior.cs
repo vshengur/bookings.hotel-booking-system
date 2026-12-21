@@ -15,7 +15,7 @@ namespace BookingService.Infrastructure.Adapters;
 public sealed class BookingRateBehavior(IHttpClientFactory clients, IConfiguration config)
     : IPipelineBehavior<CreateBookingCommand, Unit>
 {
-    private record Rate(long RoomId, decimal BasePrice, string Currency);
+    private record Quote(long RoomId, decimal[] NightlyAmounts, decimal TotalPrice, string Currency);
     private record Room([property: JsonPropertyName("accommodation_type")] string AccommodationType);
 
     public async Task<Unit> Handle(CreateBookingCommand request, RequestHandlerDelegate<Unit> next, CancellationToken ct)
@@ -23,24 +23,36 @@ public sealed class BookingRateBehavior(IHttpClientFactory clients, IConfigurati
         using var http = clients.CreateClient();
         var pricing = config["PricingService:Url"] ?? "http://pricing-service:5003";
         var rooms = config["RoomService:Url"] ?? "http://room-service:8083";
-        var rates = await http.GetFromJsonAsync<Rate[]>($"{pricing}/api/pricing/active", ct)
-            ?? throw new HttpRequestException("Missing pricing response");
         foreach (var item in request.Items)
         {
-            var rate = rates.FirstOrDefault(r => r.RoomId == item.RoomId);
-            if (rate == null && config.GetValue<bool>("PricingService:AllowTestRates"))
+            using var response = await http.PostAsJsonAsync($"{pricing}/api/pricing/calculate",
+                new { item.RoomId, request.CheckIn, request.CheckOut }, ct);
+            Quote? quote;
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
+                if (!config.GetValue<bool>("PricingService:AllowTestRates"))
+                    throw new BusinessRuleException("Room rate unavailable.");
                 var room = await http.GetFromJsonAsync<Room>($"{rooms}/api/rooms/{item.RoomId}", ct);
                 var amount = room?.AccommodationType switch
                 {
-                    "villa" => 350,
-                    "entire_accommodation" => 200,
-                    "room" => 100,
+                    "villa" => 350m,
+                    "entire_accommodation" => 200m,
+                    "room" => 100m,
                     _ => throw new BusinessRuleException("Unknown accommodation type")
                 };
-                rate = new Rate(item.RoomId, amount, "EUR");
+                quote = new Quote(item.RoomId, Enumerable.Repeat(amount, item.Nights).ToArray(), amount * item.Nights, "EUR");
             }
-            if (rate == null || rate.BasePrice != item.PricePerNight.Amount || rate.Currency != item.PricePerNight.Currency)
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                quote = await response.Content.ReadFromJsonAsync<Quote>(ct);
+            }
+
+            // Older clients can only accept a uniform rate. A matching average is insufficient.
+            if (quote?.NightlyAmounts is not { Length: > 0 } amounts || quote.RoomId != item.RoomId ||
+                amounts.Length != item.Nights || amounts.Sum() != quote.TotalPrice ||
+                quote.Currency != item.PricePerNight.Currency || amounts[0] != item.PricePerNight.Amount ||
+                (item.NightlyAmounts == null ? amounts.Any(a => a != amounts[0]) : !amounts.SequenceEqual(item.NightlyAmounts)))
                 throw new BusinessRuleException("Room rate unavailable or changed. Refresh the booking.");
         }
         return await next(ct);

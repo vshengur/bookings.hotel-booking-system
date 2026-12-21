@@ -125,6 +125,8 @@ paths:
                               children: { type: integer }
                               nights: { type: integer }
                               nightlyAmount: { type: number }
+                              nightlyAmounts: { type: array, items: { type: number } }
+                              subtotalAmount: { type: number }
                               currency: { type: string }
                   payments:
                     type: array

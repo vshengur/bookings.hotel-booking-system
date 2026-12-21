@@ -15,12 +15,14 @@ import (
 
 // Use explicit fields, so a new internal response field cannot silently become public.
 type stayItem struct {
-	RoomID        int64       `json:"roomId"`
-	Adults        int         `json:"adults"`
-	Children      int         `json:"children"`
-	Nights        int         `json:"nights"`
-	NightlyAmount json.Number `json:"nightlyAmount"`
-	Currency      string      `json:"currency"`
+	RoomID         int64         `json:"roomId"`
+	Adults         int           `json:"adults"`
+	Children       int           `json:"children"`
+	Nights         int           `json:"nights"`
+	NightlyAmount  json.Number   `json:"nightlyAmount"`
+	NightlyAmounts []json.Number `json:"nightlyAmounts,omitempty"`
+	SubtotalAmount json.Number   `json:"subtotalAmount,omitempty"`
+	Currency       string        `json:"currency"`
 }
 type stay struct {
 	ID           uuid.UUID  `json:"id"`

@@ -29,7 +29,7 @@ public sealed class Booking : Entity, IAggregateRoot
     public DateTime? CancelledAtUtc { get; private set; }
     public IReadOnlyCollection<BookingLineItem> Items => new ReadOnlyCollection<BookingLineItem>(_items);
     public Money TotalPrice => _items.Aggregate(Money.Zero(_items.FirstOrDefault()?.PricePerNight.Currency ?? "EUR"),
-        (acc, li) => acc + li.PricePerNight.Multiply(li.Nights));
+        (acc, li) => acc + new Money(li.SubtotalAmount, li.PricePerNight.Currency));
 
     private Booking() { } // ��� ORM
 
@@ -60,7 +60,7 @@ public sealed class Booking : Entity, IAggregateRoot
         return new Booking(bookingId, guestId, checkIn, checkOut, hold);
     }
 
-    public void AddLineItem(long roomId, int adults, int children, int nights, Money pricePerNight)
+    public void AddLineItem(long roomId, int adults, int children, int nights, Money pricePerNight, decimal[]? nightlyAmounts = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomId);
 
@@ -69,16 +69,19 @@ public sealed class Booking : Entity, IAggregateRoot
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(nights);
         if (adults == 0 && children == 0) throw new BusinessRuleException("Room must have at least one guest");
 
-        ValidateLineItemPrice(roomId, pricePerNight);
+        ValidateLineItemPrice(roomId, pricePerNight, nights, nightlyAmounts);
 
-        _items.Add(new BookingLineItem(Id, roomId, adults, children, nights, pricePerNight));
+        _items.Add(new BookingLineItem(Id, roomId, adults, children, nights, pricePerNight, nightlyAmounts));
     }
 
-    public static void ValidateLineItemPrice(long roomId, Money pricePerNight)
+    public static void ValidateLineItemPrice(long roomId, Money pricePerNight, int nights, decimal[]? nightlyAmounts)
     {
         ArgumentNullException.ThrowIfNull(pricePerNight);
         if (pricePerNight.Amount <= 0) throw new BusinessRuleException($"Room {roomId} must have a positive nightly price");
         if (string.IsNullOrWhiteSpace(pricePerNight.Currency)) throw new BusinessRuleException($"Room {roomId} must have a currency");
+        if (nightlyAmounts != null && (nightlyAmounts.Length != nights || nightlyAmounts.Length == 0 ||
+            nightlyAmounts.Any(a => a <= 0 || a > 99999999.99m || decimal.Round(a, 2) != a)))
+            throw new BusinessRuleException("Provide a positive amount in cents precision for each night.");
     }
 
     // Validate before performing external inventory operations, and also enforce it on direct domain calls.

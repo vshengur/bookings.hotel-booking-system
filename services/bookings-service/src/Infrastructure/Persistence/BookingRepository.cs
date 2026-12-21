@@ -72,7 +72,7 @@ namespace BookingService.Infrastructure.Persistence
                 .SelectMany(b => b.Items)
                 .GroupBy(i => i.PricePerNight.Currency.ToUpper())
                 .OrderBy(g => g.Key)
-                .Select(g => new CurrencyTotal(g.Key, g.Sum(i => i.PricePerNight.Amount * i.Nights)))
+                .Select(g => new CurrencyTotal(g.Key, g.Sum(i => i.QuotedTotal ?? i.PricePerNight.Amount * i.Nights)))
                 .ToListAsync(ct);
             var ids = await owned.Select(b => b.Id).ToArrayAsync(ct);
             var bookings = await GetByGuestAsync(guestId, page, pageSize, ct);

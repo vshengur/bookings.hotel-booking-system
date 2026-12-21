@@ -42,7 +42,7 @@ public class CreateBookingCommandHandler : IRequestHandler<CreateBookingCommand>
             .Build(_hold);
 
         foreach (var i in request.Items)
-            booking.AddLineItem(i.RoomId, i.Adults, i.Children, i.Nights, i.PricePerNight);
+            booking.AddLineItem(i.RoomId, i.Adults, i.Children, i.Nights, i.PricePerNight, i.NightlyAmounts);
 
         foreach (var roomId in request.Items.Select(item => item.RoomId).Distinct())
             await _inventoryGateway.CheckAvailabilityAsync(roomId, request.CheckIn, request.CheckOut, ct);

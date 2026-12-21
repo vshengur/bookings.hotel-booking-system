@@ -2,12 +2,13 @@
 using Bookings.Common.ValueObjects;
 
 using System;
+using System.Linq;
 
 namespace BookingService.Domain.Aggregates.Booking;
 
 public sealed class BookingLineItem : Entity
 {
-    public BookingLineItem(Guid bookingId, long roomId, int adults, int children, int nights, Money pricePerNight)
+    public BookingLineItem(Guid bookingId, long roomId, int adults, int children, int nights, Money pricePerNight, decimal[]? nightlyAmounts = null)
     {
         Id = Guid.NewGuid();
         BookingId = bookingId;
@@ -16,6 +17,8 @@ public sealed class BookingLineItem : Entity
         Children = children;
         Nights = nights;
         PricePerNight = pricePerNight;
+        NightlyAmounts = nightlyAmounts?.ToArray();
+        QuotedTotal = NightlyAmounts?.Sum();
     }
 
     private BookingLineItem() { PricePerNight = null!; }  // Materialized by EF Core.
@@ -27,5 +30,8 @@ public sealed class BookingLineItem : Entity
     public int Children { get; private set; }
     public int Nights { get; private set; }
     public Money PricePerNight { get; private set; }
-    public decimal SubtotalAmount => PricePerNight.Amount * Nights;
+    // Rows created before the calendar have a single price for the entire stay.
+    public decimal[]? NightlyAmounts { get; private set; }
+    public decimal? QuotedTotal { get; private set; }
+    public decimal SubtotalAmount => QuotedTotal ?? PricePerNight.Amount * Nights;
 }

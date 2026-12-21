@@ -17,4 +17,4 @@ public record CreateBookingCommand(
     IReadOnlyCollection<CreateBookingItem> Items,
     string? PromoCode) : IRequest, IBookingCommand;
 
-public record CreateBookingItem(long RoomId, int Adults, int Children, int Nights, Money PricePerNight);
+public record CreateBookingItem(long RoomId, int Adults, int Children, int Nights, Money PricePerNight, decimal[]? NightlyAmounts = null);

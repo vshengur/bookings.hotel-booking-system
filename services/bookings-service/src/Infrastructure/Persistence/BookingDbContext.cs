@@ -48,6 +48,8 @@ namespace BookingService.Infrastructure.Persistence
             mb.Entity<BookingLineItem>(li =>
             {
                 li.HasKey(e => e.Id);
+                li.Property(e => e.NightlyAmounts).HasColumnType("numeric[]");
+                li.Property(e => e.QuotedTotal).HasColumnType("numeric(18,2)");
 
                 li.OwnsOne(e => e.PricePerNight, m =>
                 {

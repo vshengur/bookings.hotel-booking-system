@@ -224,7 +224,7 @@ func TestProfile(t *testing.T) {
 			data := map[string]any{"owner": owner, "private": "DO_NOT_EXPORT"}
 			switch r.URL.Host + r.URL.Path {
 			case "bookings-service/internal/guests/me/bookings":
-				data["bookings"] = []any{map[string]any{"id": bookingID, "internal": "DO_NOT_EXPORT", "items": []any{map[string]any{"nightlyAmount": 19.95}}}}
+				data["bookings"] = []any{map[string]any{"id": bookingID, "internal": "DO_NOT_EXPORT", "items": []any{map[string]any{"nightlyAmount": 19.95, "nightlyAmounts": []float64{19.95, 20.12}, "subtotalAmount": 40.07}}}}
 				data["payments"] = []any{map[string]any{"bookingId": bookingID, "amountMinor": 1995, "providerRef": "DO_NOT_EXPORT"}}
 			case "notification-service:8080/internal/guests/me/notifications":
 				data["notifications"] = []any{}
@@ -261,6 +261,10 @@ func TestProfile(t *testing.T) {
 			len(file.ConsentHistory) != 2 || file.RoomOrderConsent.Revision != 2 || file.RoomOrderConsent.Granted ||
 			len(file.Bookings) != 1 || file.Bookings[0].ID != bookingID || len(file.Payments) != 1 || file.Payments[0].AmountMinor != 1995 || file.EmailEnabled == nil || *file.EmailEnabled {
 			t.Fatal("incomplete export")
+		}
+		item := file.Bookings[0].Items[0]
+		if len(item.NightlyAmounts) != 2 || item.NightlyAmounts[1] != "20.12" || item.SubtotalAmount != "40.07" {
+			t.Fatal("missing price breakdown")
 		}
 		for _, mode = range []string{"down", "wrong", "missing"} {
 			bad := request("GET", path, "owner", "")
