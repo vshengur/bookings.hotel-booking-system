@@ -21,10 +21,10 @@ var ErrAccountChanged = errors.New("account changed")
 var ErrPending = errors.New("account cleanup pending")
 
 // Introspection must not take a row lock while the worker waits for a service.
-func (a Accounts) Active(ctx context.Context, sub, email, role, job, phase string) (bool, error) {
+func (a Accounts) Active(ctx context.Context, sub, email, role, job, phase, version string) (bool, error) {
 	var found bool
 	q := a.DB.WithContext(ctx).Model(&models.User{}).Select("true").
-		Where("user_id = ? AND email = ? AND coalesce(role,'') = ?", sub, email, role)
+		Where("user_id = ? AND email = ? AND coalesce(role,'') = ? AND role_version = ?", sub, email, role, version)
 	if job == "" {
 		q = q.Where("erasure_phase <> ?", Cleanup)
 	} else {

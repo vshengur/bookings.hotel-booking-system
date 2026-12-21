@@ -15,8 +15,10 @@ import (
 type RoomRepository interface {
 	ForManager(string) RoomRepository
 	AllowRate(int64) error
+	RateUnits([]int64) ([]models.RateUnit, error)
 	Managers(int64) ([]string, error)
-	SetManager(int64, string, bool) error
+	SetManager(int64, string, bool, func() error) error
+	AssignedProperties(string) ([]int64, error)
 	EditProperty(*models.Hotel) error
 	EditUnit(*models.Room) error
 	Catalogue() (*models.Catalogue, error)

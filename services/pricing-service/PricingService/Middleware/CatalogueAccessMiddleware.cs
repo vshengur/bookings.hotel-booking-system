@@ -12,10 +12,11 @@ public sealed class CatalogueAccessMiddleware(RequestDelegate next)
     internal static readonly object Manager = new();
     private sealed record Identity(string Role, Guid Sub);
 
-    internal static async Task<HttpResponseMessage> CheckAsync(HttpContext context, string url)
+    internal static async Task<HttpResponseMessage> CheckAsync(HttpContext context, string url, long[]? ids = null)
     {
         var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("catalogue");
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var request = new HttpRequestMessage(ids == null ? HttpMethod.Get : HttpMethod.Post, url);
+        if (ids != null) request.Content = JsonContent.Create(ids);
         request.Headers.TryAddWithoutValidation("Authorization", context.Request.Headers.Authorization.ToString());
         return await client.SendAsync(request, context.RequestAborted);
     }
@@ -64,7 +65,43 @@ public sealed class RateAccessFilter(IUnitOfWork store) : IAsyncActionFilter
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var http = context.HttpContext;
-        if (http.Items.ContainsKey(CatalogueAccessMiddleware.Manager))
+        if (context.ActionArguments.Values.OfType<BaseRateBatch>().SingleOrDefault() is { } batch)
+        {
+            var ids = batch.RoomIds;
+            if (ids is not { Length: > 0 and <= 100 } || ids.Any(id => id <= 0) || ids.Distinct().Count() != ids.Length)
+            {
+                context.Result = new BadRequestResult();
+                return;
+            }
+            try
+            {
+                using var response = await CatalogueAccessMiddleware.CheckAsync(http,
+                    "http://room-service:8083/internal/units/rate-access", ids);
+                if (response.StatusCode != HttpStatusCode.OK)
+                {
+                    context.Result = new StatusCodeResult(response.StatusCode switch
+                    {
+                        HttpStatusCode.NotFound => 404,
+                        HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => 403,
+                        _ => 503
+                    });
+                    return;
+                }
+                var units = await response.Content.ReadFromJsonAsync<RateUnit[]>(http.RequestAborted);
+                if (units == null || units.Any(u => u == null) || !ids.Order().SequenceEqual(units.Select(u => u.Id).Order()))
+                {
+                    context.Result = new StatusCodeResult(503);
+                    return;
+                }
+                batch.VerifiedRooms = units;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                context.Result = new StatusCodeResult(503);
+                return;
+            }
+        }
+        else if (http.Items.ContainsKey(CatalogueAccessMiddleware.Manager))
         {
             long roomId;
             if (context.ActionArguments.TryGetValue("id", out var value) && value is long id)

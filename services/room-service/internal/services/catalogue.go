@@ -144,6 +144,13 @@ func (s *roomService) ForManager(subject string) RoomService {
 }
 func (s *roomService) AllowRate(id int64) error            { return s.repo.AllowRate(id) }
 func (s *roomService) Managers(id int64) ([]string, error) { return s.repo.Managers(id) }
-func (s *roomService) SetManager(id int64, subject string, grant bool) error {
-	return s.repo.SetManager(id, subject, grant)
+func (s *roomService) SetManager(id int64, subject string, grant bool, check func() error) error {
+	return s.repo.SetManager(id, subject, grant, check)
+}
+func (s *roomService) AssignedProperties(subject string) ([]int64, error) {
+	return s.repo.AssignedProperties(subject)
+}
+
+func (s *roomService) RateUnits(ids []int64) ([]models.RateUnit, error) {
+	return s.repo.RateUnits(ids)
 }

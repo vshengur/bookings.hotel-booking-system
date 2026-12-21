@@ -11,7 +11,7 @@ import (
 )
 
 type AccountStore interface {
-	Active(context.Context, string, string, string, string, string) (bool, error)
+	Active(context.Context, string, string, string, string, string, string) (bool, error)
 }
 
 type TokenHandler struct{ Accounts AccountStore }
@@ -53,7 +53,8 @@ func (h TokenHandler) Authenticate(c *gin.Context) {
 			return
 		}
 	}
-	active, err := h.Accounts.Active(c.Request.Context(), sub, email, role, job, phase)
+	version, _ := claims["role_version"].(string)
+	active, err := h.Accounts.Active(c.Request.Context(), sub, email, role, job, phase, version)
 	if err != nil {
 		c.AbortWithStatus(503)
 		return

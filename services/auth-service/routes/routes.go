@@ -69,6 +69,9 @@ func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *h
 		}
 	})
 	admin.GET("/validate-admin", func(c *gin.Context) { c.Status(204) })
+	roles := handlers.RoleHandler{Accounts: repository.Accounts{DB: db}, Client: client}
+	admin.GET("/property-roles", roles.List)
+	admin.PUT("/property-roles/:subject", roles.Change)
 	admin.GET("/managers", userHandler.Managers)
 	admin.GET("/managers/:id", userHandler.ValidateManager)
 	admin.GET("/users", userHandler.GetAllUsers)

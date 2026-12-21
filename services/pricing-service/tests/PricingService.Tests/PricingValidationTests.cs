@@ -38,6 +38,28 @@ public class PricingValidationTests
         Assert.That((await Change(0, 3, null, 4)).Periods, Is.Empty);
     }
 
+    [Test]
+    public async Task BatchValidatesAllRoomsBeforeWritingAndSavesOnce()
+    {
+        var uow = new Mock<IUnitOfWork>();
+        var repo = new Mock<IRoomPriceRepository>();
+        uow.SetupGet(x => x.RoomPrices).Returns(repo.Object);
+        var service = new Application.Services.PricingService(uow.Object, [], NullLogger<Application.Services.PricingService>.Instance);
+        var rooms = Enumerable.Range(1, 101).Select(i => new RateUnit(i, "Twin")).ToArray();
+        Task Save(RateUnit[] units) => service.CreateMissingRatesAsync(units, 23.99m, CancellationToken.None);
+        Assert.ThrowsAsync<ArgumentException>(() => Save([]));
+        Assert.ThrowsAsync<ArgumentException>(() => Save(rooms));
+        Assert.ThrowsAsync<ArgumentException>(() => Save([rooms[0], rooms[0]]));
+        repo.SetupSequence(x => x.AnyActiveAsync(It.IsAny<long[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true).ReturnsAsync(false);
+        Assert.ThrowsAsync<PricingConflictException>(() => Save(rooms[..2]));
+        repo.Verify(x => x.AddAsync(It.IsAny<RoomPrice>(), It.IsAny<CancellationToken>()), Times.Never);
+        await Save(rooms[..100]);
+        repo.Verify(x => x.AddAsync(It.Is<RoomPrice>(p => p.BasePrice == 23.99m && p.Currency == "EUR" && p.IsActive),
+            It.IsAny<CancellationToken>()), Times.Exactly(100));
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [TestCase("0")]
     [TestCase("-1")]
     [TestCase("0.001")]

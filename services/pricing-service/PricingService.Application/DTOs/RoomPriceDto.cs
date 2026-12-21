@@ -44,3 +44,11 @@ public sealed class CalendarChange
     public required decimal? Amount { get; init; }
     public required long Revision { get; init; }
 }
+
+public sealed record BaseRateBatch(long[] RoomIds, decimal BasePrice)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RateUnit[] VerifiedRooms { get; set; } = [];
+}
+
+public sealed record RateUnit(long Id, string RoomType);

@@ -12,6 +12,7 @@ type User struct {
 	Email        string `gorm:"uniqueIndex;not null"`
 	FullName     string
 	Role         string
+	RoleVersion  string     `json:"-" gorm:"not null;default:''"`
 	ErasureID    string     `json:"-" gorm:"not null;default:''"`
 	ErasurePhase string     `json:"-" gorm:"not null;default:''"`
 	RetryAt      *time.Time `json:"-" gorm:"index:idx_due_erasure,where:retry_at IS NOT NULL"`

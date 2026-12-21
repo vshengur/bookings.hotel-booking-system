@@ -24,7 +24,8 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 
 func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestAccountErasure(t *testing.T) {
+func accountTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("AUTH_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("use deploy/scripts/test-guest.ps1")
@@ -40,10 +41,15 @@ func TestAccountErasure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(func() { pool.Close() })
 	if err = db.AutoMigrate(&models.User{}); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestAccountErasure(t *testing.T) {
+	db := accountTestDB(t)
 	old := config.AppConfig
 	defer func() { config.AppConfig = old }()
 	config.AppConfig = &config.Config{JWTSecret: uuid.NewString()}

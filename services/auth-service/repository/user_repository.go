@@ -5,6 +5,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/vshengur/bookings.auth-service/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type UserRepository interface {
@@ -66,8 +67,18 @@ func (r *userRepository) UpdateUser(id uint, updated *models.User) (*models.User
 	if err != nil {
 		return nil, err
 	}
+	if user.ErasureID != "" {
+		return nil, ErrPending
+	}
+	if (user.Role == "manager" || updated.Role == "manager") && user.Role != updated.Role {
+		return nil, ErrAccountChanged
+	}
+	oldVersion := user.RoleVersion
+	if user.Role != updated.Role || user.Email != updated.Email {
+		user.RoleVersion = uuid.NewString()
+	}
 	user.Email, user.FullName, user.Role = updated.Email, updated.FullName, updated.Role
-	updatedRow := r.db.Model(user).Where("erasure_id = ''").Select("email", "full_name", "role").Updates(user)
+	updatedRow := r.db.Model(user).Where("erasure_id = '' AND role_version=?", oldVersion).Select("email", "full_name", "role", "role_version").Updates(user)
 	if updatedRow.Error != nil {
 		return nil, updatedRow.Error
 	}
@@ -77,7 +88,7 @@ func (r *userRepository) UpdateUser(id uint, updated *models.User) (*models.User
 	return user, nil
 }
 func (r *userRepository) DeleteUser(id uint) error {
-	result := r.db.Where("erasure_id = ''").Delete(&models.User{}, id)
+	result := r.db.Where("erasure_id = '' AND coalesce(role,'') <> 'manager'").Delete(&models.User{}, id)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -90,7 +101,8 @@ func (r *userRepository) Managers(subject string) ([]models.User, error) {
 	var users []models.User
 	q := r.db.Select("user_id", "full_name", "email").Where("role = ? AND erasure_id = ''", "manager")
 	if subject != "" {
-		q = q.Where("user_id = ?", subject)
+		// Не подтверждаем назначение в процессе смены роли.
+		q = q.Where("user_id = ?", subject).Clauses(clause.Locking{Strength: "SHARE", Options: "SKIP LOCKED"})
 	}
 	err := q.Order("full_name, email").Find(&users).Error
 	return users, err

@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"gorm.io/gorm"
 	"net/http"
 	"strconv"
 	"time"
@@ -81,6 +83,21 @@ func (h *RoomHandler) Managers(c *gin.Context) {
 	c.JSON(200, ids)
 }
 
+func (h *RoomHandler) RateUnits(c *gin.Context) {
+	var ids []int64
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	if c.ShouldBindJSON(&ids) != nil || len(ids) < 1 || len(ids) > 100 {
+		c.Status(400)
+		return
+	}
+	units, err := catalogueService(c).RateUnits(ids)
+	if err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.JSON(200, units)
+}
+
 func (h *RoomHandler) SetManager(c *gin.Context) {
 	var path struct {
 		ID      int64  `uri:"id" binding:"required,min=1"`
@@ -91,25 +108,45 @@ func (h *RoomHandler) SetManager(c *gin.Context) {
 		return
 	}
 	grant := c.Request.Method == http.MethodPut
-	if grant {
+	unavailable := errors.New("auth unavailable")
+	check := func() error {
 		resp, err := authRequest(c, "/managers/"+path.Subject)
 		if err != nil {
-			c.Status(503)
-			return
+			return unavailable
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode == 404 {
-			c.Status(404)
-			return
+			return gorm.ErrRecordNotFound
 		}
 		if resp.StatusCode != 204 {
+			return unavailable
+		}
+		return nil
+	}
+	if err := h.service.SetManager(path.ID, path.Subject, grant, check); err != nil {
+		if errors.Is(err, unavailable) {
 			c.Status(503)
 			return
 		}
-	}
-	if err := h.service.SetManager(path.ID, path.Subject, grant); err != nil {
 		catalogueError(c, err)
 		return
 	}
 	c.Status(204)
+}
+
+func (h *RoomHandler) AssignedProperties(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var path struct {
+		Subject string `uri:"subject" binding:"required,uuid"`
+	}
+	if c.ShouldBindUri(&path) != nil {
+		c.Status(400)
+		return
+	}
+	ids, err := h.service.AssignedProperties(path.Subject)
+	if err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.JSON(200, ids)
 }

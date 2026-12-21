@@ -7,6 +7,7 @@ namespace PricingService.Domain.Interfaces;
 /// </summary>
 public interface IRoomPriceRepository
 {
+    Task<bool> AnyActiveAsync(long[] roomIds, CancellationToken cancellationToken);
     Task<RoomPrice?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
     Task<RoomPrice?> GetByRoomIdAsync(long roomId, CancellationToken cancellationToken = default);
     Task<RoomPrice?> GetActiveByRoomTypeAsync(string roomType, DateTime date, CancellationToken cancellationToken = default);

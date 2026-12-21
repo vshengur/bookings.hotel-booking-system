@@ -338,10 +338,27 @@ func TestManagerScopeAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	const subject = "11111111-1111-4111-8111-111111111111"
+	unavailable := errors.New("auth unavailable")
+	if err := admin.SetManager(unit.HotelID, subject, true, func() error {
+		var locked bool
+		if err := db.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended((?::uuid)::text, 1))", subject).Scan(&locked).Error; err != nil || locked {
+			t.Errorf("assignment lock missing during validation: %v", err)
+		}
+		return unavailable
+	}); !errors.Is(err, unavailable) {
+		t.Fatal("accepted unverified manager")
+	}
+	if ids, err := admin.AssignedProperties(subject); err != nil || len(ids) != 0 {
+		t.Fatalf("assignment retained after error: %v", err)
+	}
 	scoped := admin.ForManager(subject)
 	for _, grant := range []bool{false, true, true, false} {
-		if err := admin.SetManager(unit.HotelID, subject, grant); err != nil {
+		if err := admin.SetManager(unit.HotelID, subject, grant, func() error { return nil }); err != nil {
 			t.Fatal(err)
+		}
+		ids, err := admin.AssignedProperties(subject)
+		if err != nil || (grant && (len(ids) != 1 || ids[0] != unit.HotelID)) || (!grant && len(ids) != 0) {
+			t.Fatalf("bad assignment list %v %v", ids, err)
 		}
 		view, err := scoped.Catalogue()
 		if err != nil {
@@ -364,7 +381,7 @@ func TestManagerScopeAndRevocation(t *testing.T) {
 				}
 			}
 		}
-		if err := scoped.SetManager(unit.HotelID, subject, true); !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := scoped.SetManager(unit.HotelID, subject, true, nil); !errors.Is(err, gorm.ErrRecordNotFound) {
 			t.Fatal("manager granted access")
 		}
 	}

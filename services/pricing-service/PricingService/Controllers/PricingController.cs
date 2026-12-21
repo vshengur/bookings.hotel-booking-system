@@ -59,6 +59,14 @@ public class PricingController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("room-price/batch")]
+    [ServiceFilter(typeof(RateAccessFilter))]
+    public async Task<IActionResult> CreateMissingRates([FromBody] BaseRateBatch batch, CancellationToken cancellationToken)
+    {
+        await _pricingService.CreateMissingRatesAsync(batch.VerifiedRooms, batch.BasePrice, cancellationToken);
+        return NoContent();
+    }
+
     /// <summary>
     /// Create a new room price
     /// </summary>

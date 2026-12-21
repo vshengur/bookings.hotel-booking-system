@@ -31,16 +31,34 @@ func (r *roomRepository) Managers(hotelID int64) ([]string, error) {
 	return ids, err
 }
 
-func (r *roomRepository) SetManager(hotelID int64, subject string, grant bool) error {
+func (r *roomRepository) RateUnits(ids []int64) ([]models.RateUnit, error) {
+	var units []models.RateUnit
+	err := r.hotels(r.db, "hotel_id").Model(&models.Room{}).Select("id", "room_type").Where("id IN ?", ids).Find(&units).Error
+	if err == nil && len(units) != len(ids) {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return units, err
+}
+
+func (r *roomRepository) SetManager(hotelID int64, subject string, grant bool, check func() error) error {
 	if r.manager != "" {
 		return gorm.ErrRecordNotFound
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockAssignments(tx, subject); err != nil {
+			return err
+		}
 		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).First(&models.Hotel{}, hotelID).Error; err != nil {
 			return err
 		}
 		entry := propertyManager{HotelID: hotelID, ManagerID: subject}
 		if grant {
+			if check == nil {
+				return gorm.ErrRecordNotFound
+			}
+			if err := check(); err != nil {
+				return err
+			}
 			return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&entry).Error
 		}
 		return tx.Where(&entry).Delete(&propertyManager{}).Error
@@ -75,4 +93,23 @@ func (r *roomRepository) lockUnit(tx *gorm.DB, id int64) error {
 
 func (r *roomRepository) AllowRate(id int64) error {
 	return r.hotels(r.db, "hotel_id").Select("id").First(&models.Room{}, id).Error
+}
+
+// Сериализуем выдачу прав с проверкой всех назначений одного управляющего.
+func lockAssignments(tx *gorm.DB, subject string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended((?::uuid)::text, 1))", subject).Error
+}
+
+func (r *roomRepository) AssignedProperties(subject string) ([]int64, error) {
+	if r.manager != "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	ids := []int64{}
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockAssignments(tx, subject); err != nil {
+			return err
+		}
+		return tx.Model(&propertyManager{}).Where("manager_id=?", subject).Order("hotel_id").Pluck("hotel_id", &ids).Error
+	})
+	return ids, err
 }

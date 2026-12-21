@@ -15,11 +15,12 @@ func GenerateJWT(user *models.User) (string, error) {
 		return "", errors.New("JWT secret missing")
 	}
 	claims := jwt.MapClaims{
-		"sub":   user.UserID, // stable UUID — used as guestId in bookings-service
-		"email": user.Email,
-		"name":  user.FullName,
-		"role":  user.Role,
-		"exp":   time.Now().Add(24 * time.Hour).Unix(),
+		"sub":          user.UserID, // stable UUID — used as guestId in bookings-service
+		"email":        user.Email,
+		"name":         user.FullName,
+		"role":         user.Role,
+		"role_version": user.RoleVersion,
+		"exp":          time.Now().Add(24 * time.Hour).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString([]byte(config.AppConfig.JWTSecret))
@@ -33,7 +34,8 @@ func ErasureJWT(user *models.User, scope string) (string, error) {
 	}
 	claims := jwt.MapClaims{
 		"sub": user.UserID, "email": user.Email, "role": user.Role,
-		"erasure": user.ErasureID, "scope": scope, "exp": time.Now().Add(30 * time.Second).Unix(),
+		"role_version": user.RoleVersion,
+		"erasure":      user.ErasureID, "scope": scope, "exp": time.Now().Add(30 * time.Second).Unix(),
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(config.AppConfig.JWTSecret))
 }

@@ -13,7 +13,7 @@ import (
 
 type activeAccount struct{}
 
-func (activeAccount) Active(context.Context, string, string, string, string, string) (bool, error) {
+func (activeAccount) Active(context.Context, string, string, string, string, string, string) (bool, error) {
 	return true, nil
 }
 func TestAccess(t *testing.T) {
@@ -27,6 +27,7 @@ func TestAccess(t *testing.T) {
 		status     int
 	}{
 		{"/validate-catalogue", "guest", 403}, {"/validate-catalogue", "manager", 200}, {"/validate-catalogue", "admin", 200},
+		{"/property-roles", "manager", 403}, {"/property-roles", "guest", 403},
 		{"/validate-admin", "manager", 403}, {"/users", "manager", 403}, {"/managers", "manager", 403}, {"/managers/1", "manager", 403},
 		{"/users", "demo", 401}, {"/users", "guest", 403}, {"/validate-token", "guest", 200}, {"/validate-admin", "admin", 204}, {"/validate-admin", "guest", 403},
 	} {

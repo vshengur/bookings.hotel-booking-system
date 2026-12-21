@@ -17,6 +17,9 @@ public class RoomPriceRepository : IRoomPriceRepository
         _context = context;
     }
 
+    public Task<bool> AnyActiveAsync(long[] roomIds, CancellationToken cancellationToken) =>
+        _context.RoomPrices.AnyAsync(p => p.IsActive && roomIds.Contains(p.RoomId), cancellationToken);
+
     public async Task<RoomPrice?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
     {
         return await _context.RoomPrices

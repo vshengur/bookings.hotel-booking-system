@@ -148,6 +148,29 @@ public class PricingService : IPricingService
         return prices.Select(MapToDto);
     }
 
+    public async Task CreateMissingRatesAsync(RateUnit[] rooms, decimal amount, CancellationToken cancellationToken)
+    {
+        ValidateAmount(amount);
+        var ids = rooms.Select(r => r.Id).Distinct().ToArray();
+        if (rooms.Length is < 1 or > 100 || ids.Length != rooms.Length ||
+            rooms.Any(r => r.Id <= 0 || string.IsNullOrWhiteSpace(r.RoomType)))
+            throw new ArgumentException("Select up to 100 distinct rooms.");
+        if (await _unitOfWork.RoomPrices.AnyActiveAsync(ids, cancellationToken))
+            throw new PricingConflictException("A selected room already has an active rate.");
+
+        var now = DateTime.UtcNow;
+        foreach (var room in rooms)
+        {
+            await _unitOfWork.RoomPrices.AddAsync(new RoomPrice
+            {
+                RoomId = room.Id, RoomType = room.RoomType, BasePrice = amount, Currency = "EUR",
+                ValidFrom = now, IsActive = true, CreatedAt = now, UpdatedAt = now
+            }, cancellationToken);
+        }
+        // Одна транзакция EF. Уникальный индекс защищает и от параллельного создания тарифа.
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<RoomPriceDto> CreateRoomPriceAsync(
         CreateRoomPriceRequest request,
         CancellationToken cancellationToken = default)

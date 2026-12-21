@@ -105,6 +105,10 @@ func (h *UserHandler) DeleteUser(c *gin.Context) {
 }
 
 func userRepositoryError(c *gin.Context, err error) {
+	if errors.Is(err, repository.ErrAccountChanged) {
+		c.JSON(409, gin.H{"error": "Use property roles to change manager access"})
+		return
+	}
 	if errors.Is(err, repository.ErrPending) {
 		c.JSON(http.StatusConflict, gin.H{"error": "Account deletion in progress"})
 		return

@@ -151,6 +151,7 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	// API routes
+	router.POST("/internal/units/rate-access", roomHandler.CatalogueAccess, roomHandler.RateUnits)
 	router.GET("/internal/units/:id/rate-access", roomHandler.CatalogueAccess, roomHandler.RateAccess)
 	api := router.Group("/api")
 	{
@@ -159,6 +160,7 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 		{
 			// CRUD operations
 			rooms.POST("", requireAdmin, roomHandler.CreateRoom) // Admin only
+			rooms.GET("/catalogue/managers/:subject/properties", requireAdmin, roomHandler.AssignedProperties)
 			rooms.GET("/catalogue/properties/:id/managers", requireAdmin, roomHandler.Managers)
 			rooms.PUT("/catalogue/properties/:id/managers/:subject", requireAdmin, roomHandler.SetManager)
 			rooms.DELETE("/catalogue/properties/:id/managers/:subject", requireAdmin, roomHandler.SetManager)

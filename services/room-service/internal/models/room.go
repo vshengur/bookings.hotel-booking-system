@@ -149,3 +149,8 @@ const (
 	AmenityTypeView          = "view"
 	AmenityTypeAccessibility = "accessibility"
 )
+
+type RateUnit struct {
+	ID       int64  `json:"id"`
+	RoomType string `json:"roomType"`
+}
