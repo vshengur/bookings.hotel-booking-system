@@ -6,6 +6,7 @@ import { ACCOMMODATION_TYPE_LABEL, PROPERTY_TYPE_LABEL, type AccommodationType, 
 import Icon from '../components/Icon';
 import PropertyImage from '../components/PropertyImage';
 import ListingEditor from './ListingEditor';
+import PropertyAccess from './PropertyAccess';
 import RoomCalendar from './RoomCalendar';
 import './catalogue.css';
 
@@ -67,7 +68,9 @@ function RoomFields({ room, title }: { room?: Room; title: string }) {
 }
 
 export default function Catalogue() {
-  const owner = useAuth().user!.sub;
+  const { sub: owner, role } = useAuth().user!;
+  const admin = role === 'admin';
+  const [showAccess, setShowAccess] = useState(false);
   const [data, setData] = useState<CatalogueData>();
   const [selected, setSelected] = useState(0);
   const [edit, setEdit] = useState<Editor>();
@@ -82,7 +85,7 @@ export default function Catalogue() {
   useEffect(() => {
     let current = true;
     catalogue().then(result => { if (current) setData(result); })
-      .catch(() => { if (current) setError('Could not load properties and rates. Check your administrator access.'); });
+      .catch(() => { if (current) setError('Could not load properties and rates. Check your access and sign in again.'); });
     return () => { current = false; };
   }, [attempt]);
   const hotel = data?.hotels.find(h => h.id === selected) ?? data?.hotels[0];
@@ -134,7 +137,14 @@ export default function Catalogue() {
       setData(await catalogue());
     } catch (err) {
       const latest = await catalogue().catch(() => undefined);
-      if (latest) setData(latest);
+      if (latest) {
+        setData(latest);
+        if (!admin && hotel && !latest.hotels.some(h => h.id === hotel.id)) {
+          open();
+          setError('This property is no longer assigned to you.');
+          return;
+        }
+      }
       if (room && latest) {
         const saved = latest.rooms.find(r => r.id === room?.id);
         if (saved) setEdit({ kind: 'rate', room: saved });
@@ -159,27 +169,30 @@ export default function Catalogue() {
   const publish = edit?.kind !== 'rate' || !edit.room.is_active;
   return <div className="studio">
     <div className="studio-top">
-      <div><small>Property management</small>
-        <h1>{!edit ? 'Properties & rates' : edit.kind === 'property' ? 'New property' : edit.kind === 'unit' ? 'Add accommodation' :
+      <div><small>{admin ? 'Property management' : 'Manager workspace'}</small>
+        <h1>{!edit ? (admin ? 'Properties & rates' : 'My properties') : edit.kind === 'property' ? 'New property' : edit.kind === 'unit' ? 'Add accommodation' :
           publish ? 'Publish accommodation' : 'Edit nightly rate'}</h1></div>
       {edit ? <button disabled={busy} onClick={() => open()}>← Back to properties</button> :
-        <button className="primary-btn" onClick={() => open({ kind: 'property' })}>+ New property</button>}
+        admin ? <button className="primary-btn" onClick={() => open({ kind: 'property' })}>+ New property</button> :
+        <button onClick={() => { setData(undefined); setError(''); setNotice(''); setAttempt(n => n + 1); }}>Refresh access</button>}
     </div>
     {notice && <p className="studio-success" role="status">{notice} {rooms.some(r => r.is_active) && <Link to={`/hotels/${selected}`}>View as guest →</Link>}</p>}
     {!edit ? <>
-      <div className="studio-stats">{data.hotels.length} properties · {data.rooms.length - draftCount} published stays · {draftCount} drafts</div>
+      <div className="studio-stats">{data.hotels.length} {data.hotels.length === 1 ? 'property' : 'properties'} · {data.rooms.length - draftCount} published · {draftCount} {draftCount === 1 ? 'draft' : 'drafts'}</div>
       <section className="studio-panel">
-        <label>Choose property<select value={hotel?.id ?? ''} onChange={event => { setSelected(Number(event.target.value)); setNotice(''); }}>
+        {!admin && !hotel ? <><h2>No properties assigned yet</h2><p>Ask an administrator to assign your property, then refresh access.</p></> : <label>Choose property<select value={hotel?.id ?? ''} onChange={event => { setSelected(Number(event.target.value)); setNotice(''); setShowAccess(false); }}>
           {data.hotels.map(h => <option key={h.id} value={h.id}>{h.name} · {h.city}{data.rooms.some(r => r.hotel_id === h.id && !r.is_active) ? ' · Draft' : ''}</option>)}
-        </select></label>
+        </select></label>}
         {hotel && <div className="studio-property"><div className="studio-photo"><PropertyImage hotel={hotel} /></div>
           <div><small>{PROPERTY_TYPE_LABEL[hotel.property_type]}</small><h2>{hotel.name}</h2>
             <p><Icon name="pin" size={16} /> {hotel.address}, {hotel.city}, {hotel.country}</p></div>
           <div className="studio-actions">
+            {admin && <button aria-expanded={showAccess} onClick={() => setShowAccess(v => !v)}>Manage access</button>}
             <button onClick={() => openListing({ kind: 'property', item: hotel })}>Edit property</button>
             <button onClick={() => open({ kind: 'unit', hotel })}>+ Add accommodation</button>
           </div>
         </div>}
+        {admin && hotel && showAccess && <PropertyAccess key={hotel.id} hotel={hotel} owner={owner} />}
         {rooms.map(room => {
           const rate = rateFor(room);
           return <div className="studio-row" key={room.id}>

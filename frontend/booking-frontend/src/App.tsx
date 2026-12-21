@@ -42,8 +42,8 @@ function PrivatePage({ children }: { children: React.ReactNode }) {
 
 function ManagePage() {
   const { user } = useAuth();
-  if (user?.role !== 'admin') return <p role="alert">An administrator account is required to manage properties.</p>;
-  return <Suspense fallback="Loading catalogue…"><Catalogue key={user.sub} /></Suspense>;
+  if (user?.role !== 'admin' && user?.role !== 'manager') return <p role="alert">A manager or administrator account is required to manage properties.</p>;
+  return <Suspense fallback="Loading catalogue…"><Catalogue key={user.sub + user.role} /></Suspense>;
 }
 
 function ProfileLink() {
@@ -70,7 +70,7 @@ function Header() {
         <NavLink className="nav-btn discover-link" to="/">Explore</NavLink>
         {authed && (
           <>
-            {user?.role === 'admin' && <NavLink className="nav-btn trips-link" to="/manage" aria-label="Manage properties">
+            {(user?.role === 'admin' || user?.role === 'manager') && <NavLink className="nav-btn trips-link" to="/manage" aria-label="Manage properties">
               <Icon name="hotel" size={18} /><span>Manage</span></NavLink>}
             <NavLink className="nav-btn trips-link" to="/my-bookings" aria-label="My bookings">
               <Icon name="suitcase" size={18} /><span>My bookings</span>

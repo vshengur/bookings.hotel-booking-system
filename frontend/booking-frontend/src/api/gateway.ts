@@ -267,12 +267,13 @@ export async function catalogue(): Promise<CatalogueData> {
     request<Pick<CatalogueData, 'hotels' | 'rooms'>>('/api/rooms/catalogue', { cache: 'no-store' }),
     request<ManagedRate[]>('/api/pricing/active', { cache: 'no-store' }),
   ]);
-  return { ...inventory, rates };
+  const ids = new Set(inventory.rooms.map(r => r.id));
+  return { ...inventory, rates: rates.filter(r => ids.has(r.roomId)) };
 }
 
 function manage<T>(owner: string, path: string, method: string, body?: unknown) {
   const current = getUserInfo();
-  if (current?.sub !== owner || current.role !== 'admin') throw new Error('Session changed');
+  if (current?.sub !== owner || (current.role !== 'admin' && current.role !== 'manager')) throw new Error('Session changed');
   return request<T>(path, { method, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
 }
 
@@ -410,4 +411,20 @@ export function simulatePaymentSuccess(bookingId: string, scenario: TestPaymentS
   return request(`/payment/simulate/${bookingId}?scenario=${encodeURIComponent(scenario)}`, {
     method: 'POST',
   });
+}
+
+export type Manager = { id: string; name: string; email: string };
+const managerPath = (id: number) => `/api/rooms/catalogue/properties/${id}/managers`;
+
+export async function propertyAccess(id: number, signal: AbortSignal) {
+  const [managers, assigned] = await Promise.all([
+    request<Manager[]>('/api/auth/managers', { cache: 'no-store', signal }),
+    request<string[]>(managerPath(id), { cache: 'no-store', signal }),
+  ]);
+  return { managers, assigned };
+}
+
+export function assignManager(owner: string, id: number, manager: string, grant: boolean) {
+  if (getUserInfo()?.role !== 'admin') throw new Error('Session changed');
+  return manage<void>(owner, managerPath(id) + '/' + encodeURIComponent(manager), grant ? 'PUT' : 'DELETE');
 }
