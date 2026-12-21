@@ -14,10 +14,10 @@ func photoOrder(db *gorm.DB) *gorm.DB {
 
 func (r *roomRepository) Catalogue() (*models.Catalogue, error) {
 	var data models.Catalogue
-	if err := r.db.Preload("Images", photoOrder).Order("name, id").Find(&data.Hotels).Error; err != nil {
+	if err := r.hotels(r.db, "id").Preload("Images", photoOrder).Order("name, id").Find(&data.Hotels).Error; err != nil {
 		return nil, err
 	}
-	err := r.db.Preload("Images", photoOrder).Order("hotel_id, room_number").Find(&data.Rooms).Error
+	err := r.hotels(r.db, "hotel_id").Preload("Images", photoOrder).Order("hotel_id, room_number").Find(&data.Rooms).Error
 	return &data, err
 }
 
@@ -39,6 +39,12 @@ func checkProperty(tx *gorm.DB, hotel *models.Hotel) error {
 
 func (r *roomRepository) CreateDraft(hotel *models.Hotel, room *models.Room) error {
 	return accommodationWriteError(r.db.Transaction(func(tx *gorm.DB) error {
+		if r.manager != "" && hotel != nil {
+			return gorm.ErrRecordNotFound
+		}
+		if err := r.lockProperty(tx, room.HotelID); err != nil {
+			return err
+		}
 		if hotel != nil {
 			if err := checkProperty(tx, hotel); err != nil {
 				return err
@@ -78,6 +84,9 @@ func requireNoStays(tx *gorm.DB, roomIDs []int64) error {
 
 func (r *roomRepository) EditProperty(h *models.Hotel) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockProperty(tx, h.ID); err != nil {
+			return err
+		}
 		if err := checkProperty(tx, h); err != nil {
 			return err
 		}
@@ -128,6 +137,9 @@ func checkUnitEdit(tx *gorm.DB, r *models.Room, legacy bool) error {
 
 func (r *roomRepository) EditUnit(room *models.Room) error {
 	return accommodationWriteError(r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockUnit(tx, room.ID); err != nil {
+			return err
+		}
 		if err := checkUnitEdit(tx, room, false); err != nil {
 			return err
 		}
@@ -147,9 +159,14 @@ func (r *roomRepository) EditUnit(room *models.Room) error {
 }
 
 func (r *roomRepository) Publish(id int64) error {
-	result := r.db.Model(&models.Room{}).Where("id = ?", id).Update("is_active", true)
-	if result.Error == nil && result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return result.Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockUnit(tx, id); err != nil {
+			return err
+		}
+		result := tx.Model(&models.Room{}).Where("id = ?", id).Update("is_active", true)
+		if result.Error == nil && result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return result.Error
+	})
 }

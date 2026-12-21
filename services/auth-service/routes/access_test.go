@@ -26,6 +26,8 @@ func TestAccess(t *testing.T) {
 		path, role string
 		status     int
 	}{
+		{"/validate-catalogue", "guest", 403}, {"/validate-catalogue", "manager", 200}, {"/validate-catalogue", "admin", 200},
+		{"/validate-admin", "manager", 403}, {"/users", "manager", 403}, {"/managers", "manager", 403}, {"/managers/1", "manager", 403},
 		{"/users", "demo", 401}, {"/users", "guest", 403}, {"/validate-token", "guest", 200}, {"/validate-admin", "admin", 204}, {"/validate-admin", "guest", 403},
 	} {
 		token, err := utils.GenerateJWT(&models.User{UserID: "10000000-0000-4000-8000-000000000001", Role: tc.role, Email: "test@example.invalid"})

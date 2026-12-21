@@ -131,8 +131,19 @@ func checkPublishedRate(id int64) error {
 }
 
 func (s *roomService) Publish(id int64) error {
+	if err := s.repo.AllowRate(id); err != nil {
+		return err
+	}
 	if err := checkPublishedRate(id); err != nil {
 		return err
 	}
 	return s.repo.Publish(id)
+}
+func (s *roomService) ForManager(subject string) RoomService {
+	return NewRoomService(s.repo.ForManager(subject))
+}
+func (s *roomService) AllowRate(id int64) error            { return s.repo.AllowRate(id) }
+func (s *roomService) Managers(id int64) ([]string, error) { return s.repo.Managers(id) }
+func (s *roomService) SetManager(id int64, subject string, grant bool) error {
+	return s.repo.SetManager(id, subject, grant)
 }

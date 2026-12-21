@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using PricingService.Middleware;
 using PricingService.Application.DTOs;
 using PricingService.Application.Services;
 
@@ -62,6 +63,7 @@ public class PricingController : ControllerBase
     /// Create a new room price
     /// </summary>
     [HttpPost("room-price")]
+    [ServiceFilter(typeof(RateAccessFilter))]
     [ProducesResponseType(typeof(RoomPriceDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<RoomPriceDto>> CreateRoomPrice([FromBody] CreateRoomPriceRequest request)
@@ -74,6 +76,7 @@ public class PricingController : ControllerBase
     /// Update a room price
     /// </summary>
     [HttpPut("room-price/{id}")]
+    [ServiceFilter(typeof(RateAccessFilter))]
     [ProducesResponseType(typeof(RoomPriceDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RoomPriceDto>> UpdateRoomPrice(long id, [FromBody] UpdateRoomPriceRequest request)
@@ -87,6 +90,7 @@ public class PricingController : ControllerBase
     }
 
     [HttpPut("room-price/{id:long}/calendar")]
+    [ServiceFilter(typeof(RateAccessFilter))]
     public async Task<ActionResult<RoomPriceDto>> ChangeCalendar(long id, [FromBody] CalendarChange change, CancellationToken ct)
         => Ok(await _pricingService.ChangeCalendarAsync(id, change, ct));
 

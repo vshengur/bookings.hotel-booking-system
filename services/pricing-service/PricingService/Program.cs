@@ -20,7 +20,9 @@ Log.Logger = new LoggerConfiguration()
 builder.Host.UseSerilog();
 
 // Add services to the container
-builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("catalogue", client => client.Timeout = TimeSpan.FromSeconds(5))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<RateAccessFilter>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
@@ -59,21 +61,7 @@ app.UseMetricServer();
 app.UseHttpMetrics();
 
 app.UseRouting();
-app.Use(async (context, next) =>
-{
-    var action = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();
-    if (action?.ControllerName == "PricingRules" ||
-        (action?.ControllerName == "Pricing" && !HttpMethods.IsGet(context.Request.Method) &&
-         !string.Equals(action.AttributeRouteInfo?.Template, "api/Pricing/calculate", StringComparison.OrdinalIgnoreCase)))
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "http://auth-service:8080/validate-admin");
-        request.Headers.TryAddWithoutValidation("Authorization", context.Request.Headers.Authorization.ToString());
-        var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient();
-        using var response = await client.SendAsync(request, context.RequestAborted);
-        if (response.StatusCode != System.Net.HttpStatusCode.NoContent) { context.Response.StatusCode = 403; return; }
-    }
-    await next();
-});
+app.UseMiddleware<CatalogueAccessMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();

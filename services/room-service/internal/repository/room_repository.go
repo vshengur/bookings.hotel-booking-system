@@ -13,6 +13,10 @@ import (
 
 // RoomRepository interface defines room repository methods
 type RoomRepository interface {
+	ForManager(string) RoomRepository
+	AllowRate(int64) error
+	Managers(int64) ([]string, error)
+	SetManager(int64, string, bool) error
 	EditProperty(*models.Hotel) error
 	EditUnit(*models.Room) error
 	Catalogue() (*models.Catalogue, error)
@@ -39,7 +43,8 @@ type RoomRepository interface {
 }
 
 type roomRepository struct {
-	db *gorm.DB
+	manager string
+	db      *gorm.DB
 }
 
 // NewRoomRepository creates a new room repository instance

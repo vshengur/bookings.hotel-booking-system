@@ -10,6 +10,7 @@ import (
 type UserRepository interface {
 	FindByEmail(email string) (*models.User, error)
 	FindOrCreate(user *models.User) (*models.User, error)
+	Managers(subject string) ([]models.User, error)
 	GetAllUsers() ([]models.User, error)
 	GetUserByID(id uint) (*models.User, error)
 	CreateUser(user *models.User) (*models.User, error)
@@ -84,4 +85,13 @@ func (r *userRepository) DeleteUser(id uint) error {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+func (r *userRepository) Managers(subject string) ([]models.User, error) {
+	var users []models.User
+	q := r.db.Select("user_id", "full_name", "email").Where("role = ? AND erasure_id = ''", "manager")
+	if subject != "" {
+		q = q.Where("user_id = ?", subject)
+	}
+	err := q.Order("full_name, email").Find(&users).Error
+	return users, err
 }

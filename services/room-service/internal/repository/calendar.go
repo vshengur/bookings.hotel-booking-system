@@ -26,7 +26,7 @@ func removeExpiredHolds(tx *gorm.DB, roomID int64, now time.Time) error {
 
 func (r *roomRepository) Calendar(roomID int64, today time.Time) ([]models.RoomAvailability, error) {
 	var periods []models.RoomAvailability
-	if err := r.db.Select("id").First(&models.Room{}, roomID).Error; err != nil {
+	if err := r.hotels(r.db, "hotel_id").Select("id").First(&models.Room{}, roomID).Error; err != nil {
 		return nil, err
 	}
 	err := unavailable(r.db, time.Now().UTC()).Select("id", "status", "check_in_date", "check_out_date", "reserved_until").
@@ -36,6 +36,9 @@ func (r *roomRepository) Calendar(roomID int64, today time.Time) ([]models.RoomA
 
 func (r *roomRepository) BlockDates(roomID int64, start, end time.Time) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockUnit(tx, roomID); err != nil {
+			return err
+		}
 		// Use the same lock as ReserveRoom even when there are no entries yet.
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&models.Room{}, roomID).Error; err != nil {
 			return err
@@ -56,13 +59,18 @@ func (r *roomRepository) BlockDates(roomID int64, start, end time.Time) error {
 }
 
 func (r *roomRepository) ReopenDates(roomID, blockID int64) error {
-	result := r.db.Where("id = ? AND room_id = ? AND status = ? AND booking_reference IS NULL AND booking_id IS NULL", blockID, roomID, models.AvailabilityStatusBlocked).
-		Delete(&models.RoomAvailability{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockUnit(tx, roomID); err != nil {
+			return err
+		}
+		result := tx.Where("id = ? AND room_id = ? AND status = ? AND booking_reference IS NULL AND booking_id IS NULL", blockID, roomID, models.AvailabilityStatusBlocked).
+			Delete(&models.RoomAvailability{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }

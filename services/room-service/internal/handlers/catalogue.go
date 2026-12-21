@@ -50,9 +50,13 @@ func saveCatalogueChange[T any](c *gin.Context, edit func(int64, *T) error) {
 	c.Status(204)
 }
 
-func (h *RoomHandler) EditProperty(c *gin.Context) { saveCatalogueChange(c, h.service.EditProperty) }
-func (h *RoomHandler) EditUnit(c *gin.Context)     { saveCatalogueChange(c, h.service.EditUnit) }
-func (h *RoomHandler) BlockDates(c *gin.Context)   { saveCatalogueChange(c, h.service.BlockDates) }
+func (h *RoomHandler) EditProperty(c *gin.Context) {
+	saveCatalogueChange(c, catalogueService(c).EditProperty)
+}
+func (h *RoomHandler) EditUnit(c *gin.Context) { saveCatalogueChange(c, catalogueService(c).EditUnit) }
+func (h *RoomHandler) BlockDates(c *gin.Context) {
+	saveCatalogueChange(c, catalogueService(c).BlockDates)
+}
 
 func (h *RoomHandler) Calendar(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
@@ -61,7 +65,7 @@ func (h *RoomHandler) Calendar(c *gin.Context) {
 		c.Status(400)
 		return
 	}
-	periods, err := h.service.Calendar(roomID)
+	periods, err := catalogueService(c).Calendar(roomID)
 	if err != nil {
 		catalogueError(c, err)
 		return
@@ -76,7 +80,7 @@ func (h *RoomHandler) ReopenDates(c *gin.Context) {
 		c.Status(400)
 		return
 	}
-	if err = h.service.ReopenDates(roomID, blockID); err != nil {
+	if err = catalogueService(c).ReopenDates(roomID, blockID); err != nil {
 		catalogueError(c, err)
 		return
 	}
@@ -85,7 +89,7 @@ func (h *RoomHandler) ReopenDates(c *gin.Context) {
 
 func (h *RoomHandler) Catalogue(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	data, err := h.service.Catalogue()
+	data, err := catalogueService(c).Catalogue()
 	if err != nil {
 		catalogueError(c, err)
 		return
@@ -100,7 +104,11 @@ func (h *RoomHandler) CreateDraft(c *gin.Context) {
 		c.Status(400)
 		return
 	}
-	room, err := h.service.CreateDraft(&req)
+	if c.GetBool("manager") && (req.Property != nil || req.HotelID < 1) {
+		c.Status(403)
+		return
+	}
+	room, err := catalogueService(c).CreateDraft(&req)
 	if err != nil {
 		catalogueError(c, err)
 		return
@@ -114,7 +122,7 @@ func (h *RoomHandler) Publish(c *gin.Context) {
 		c.Status(400)
 		return
 	}
-	if err = h.service.Publish(id); err != nil {
+	if err = catalogueService(c).Publish(id); err != nil {
 		catalogueError(c, err)
 		return
 	}

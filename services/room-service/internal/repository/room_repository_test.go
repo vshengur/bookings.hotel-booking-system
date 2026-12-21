@@ -59,7 +59,7 @@ func testRepository(t *testing.T) (RoomRepository, *gorm.DB) {
 	if err := db.Exec("SELECT setval(pg_get_serial_sequence('rooms', 'id'), 1)").Error; err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"006_remove_pricing_fields.sql", "009_add_hotels_and_accommodations.sql", "010_exclusive_entire_accommodation.sql", "011_hotel_images.sql", "012_property_types_and_catalogue.sql"} {
+	for _, file := range []string{"006_remove_pricing_fields.sql", "009_add_hotels_and_accommodations.sql", "010_exclusive_entire_accommodation.sql", "011_hotel_images.sql", "012_property_types_and_catalogue.sql", "013_property_managers.sql"} {
 		sql, err := os.ReadFile("../../migrations/" + file)
 		if err != nil {
 			t.Fatal(err)
@@ -328,5 +328,44 @@ func TestOverlapsRejectedButAdjacentDatesAllowed(t *testing.T) {
 	}
 	if _, err := repo.ReserveRoom(1, checkOut, checkOut.AddDate(0, 0, 2), "adjacent", time.Now().Add(time.Hour)); err != nil {
 		t.Fatalf("adjacent dates should be available: %v", err)
+	}
+}
+
+func TestManagerScopeAndRevocation(t *testing.T) {
+	admin, db := testRepository(t)
+	var unit models.Room
+	if err := db.First(&unit, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	const subject = "11111111-1111-4111-8111-111111111111"
+	scoped := admin.ForManager(subject)
+	for _, grant := range []bool{false, true, true, false} {
+		if err := admin.SetManager(unit.HotelID, subject, grant); err != nil {
+			t.Fatal(err)
+		}
+		view, err := scoped.Catalogue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if grant {
+			if len(view.Hotels) != 1 || view.Hotels[0].ID != unit.HotelID || len(view.Rooms) != 1 || view.Rooms[0].ID != unit.ID {
+				t.Fatal("wrong manager scope")
+			}
+			if err := scoped.AllowRate(unit.ID); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if len(view.Hotels) != 0 || len(view.Rooms) != 0 {
+				t.Fatal("unexpected property access")
+			}
+			for _, err := range []error{scoped.AllowRate(1), scoped.Publish(1), scoped.EditUnit(&unit), scoped.EditProperty(&models.Hotel{ID: unit.HotelID}), scoped.ReopenDates(1, 1), scoped.CreateDraft(nil, &models.Room{HotelID: unit.HotelID})} {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					t.Fatalf("unexpected error %v", err)
+				}
+			}
+		}
+		if err := scoped.SetManager(unit.HotelID, subject, true); !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatal("manager granted access")
+		}
 	}
 }

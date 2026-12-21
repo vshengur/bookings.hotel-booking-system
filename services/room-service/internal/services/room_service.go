@@ -12,6 +12,10 @@ import (
 
 // RoomService interface defines room service methods
 type RoomService interface {
+	ForManager(string) RoomService
+	AllowRate(int64) error
+	Managers(int64) ([]string, error)
+	SetManager(int64, string, bool) error
 	EditProperty(int64, *models.PropertyEdit) error
 	EditUnit(int64, *models.UnitEdit) error
 	Catalogue() (*models.Catalogue, error)

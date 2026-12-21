@@ -14,7 +14,7 @@ import (
 type userRequest struct {
 	Email    string `json:"email" binding:"required,email"`
 	FullName string `json:"fullName" binding:"required,max=200"`
-	Role     string `json:"role" binding:"omitempty,max=50"`
+	Role     string `json:"role" binding:"omitempty,oneof=guest manager admin"`
 }
 
 type UserHandler struct {
@@ -114,4 +114,29 @@ func userRepositoryError(c *gin.Context, err error) {
 		return
 	}
 	c.JSON(http.StatusInternalServerError, gin.H{"error": "User storage unavailable"})
+}
+func (h *UserHandler) Managers(c *gin.Context) {
+	users, err := h.UserRepo.Managers("")
+	if err != nil {
+		userRepositoryError(c, err)
+		return
+	}
+	out := make([]gin.H, 0, len(users))
+	for _, u := range users {
+		out = append(out, gin.H{"id": u.UserID, "name": u.FullName, "email": u.Email})
+	}
+	c.JSON(200, out)
+}
+
+func (h *UserHandler) ValidateManager(c *gin.Context) {
+	users, err := h.UserRepo.Managers(c.Param("id"))
+	if err != nil {
+		userRepositoryError(c, err)
+		return
+	}
+	if len(users) != 1 {
+		c.Status(404)
+		return
+	}
+	c.Status(204)
 }

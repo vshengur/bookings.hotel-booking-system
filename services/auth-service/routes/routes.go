@@ -50,6 +50,14 @@ func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *h
 
 	private := r.Group("", tokenHandler.Authenticate)
 	private.GET("/validate-token", tokenHandler.ValidateToken)
+	private.GET("/validate-catalogue", func(c *gin.Context) {
+		claims := c.MustGet("claims").(map[string]any)
+		if claims["role"] != "manager" && claims["role"] != "admin" {
+			c.AbortWithStatus(403)
+			return
+		}
+		c.JSON(200, gin.H{"sub": claims["sub"], "role": claims["role"]})
+	})
 	erasure := services.Erasure{Accounts: repository.Accounts{DB: db}, Client: client, Sign: utils.ErasureJWT}
 	account := handlers.AccountHandler{Erasure: erasure}
 	private.DELETE("/me", account.Erase)
@@ -61,6 +69,8 @@ func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *h
 		}
 	})
 	admin.GET("/validate-admin", func(c *gin.Context) { c.Status(204) })
+	admin.GET("/managers", userHandler.Managers)
+	admin.GET("/managers/:id", userHandler.ValidateManager)
 	admin.GET("/users", userHandler.GetAllUsers)
 	admin.GET("/users/:id", userHandler.GetUserByID)
 	admin.POST("/users", userHandler.CreateUser)

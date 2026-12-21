@@ -15,6 +15,7 @@ type failingUsers struct{ err error }
 
 func (r failingUsers) FindByEmail(string) (*models.User, error)            { return nil, r.err }
 func (r failingUsers) FindOrCreate(*models.User) (*models.User, error)     { return nil, r.err }
+func (r failingUsers) Managers(string) ([]models.User, error)              { return nil, r.err }
 func (r failingUsers) GetAllUsers() ([]models.User, error)                 { return nil, r.err }
 func (r failingUsers) GetUserByID(uint) (*models.User, error)              { return nil, r.err }
 func (r failingUsers) CreateUser(*models.User) (*models.User, error)       { return nil, r.err }

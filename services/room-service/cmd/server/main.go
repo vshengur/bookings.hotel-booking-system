@@ -151,6 +151,7 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	// API routes
+	router.GET("/internal/units/:id/rate-access", roomHandler.CatalogueAccess, roomHandler.RateAccess)
 	api := router.Group("/api")
 	{
 		api.GET("/hotels", roomHandler.GetHotels)
@@ -158,14 +159,17 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 		{
 			// CRUD operations
 			rooms.POST("", requireAdmin, roomHandler.CreateRoom) // Admin only
-			rooms.GET("/catalogue", requireAdmin, roomHandler.Catalogue)
-			rooms.POST("/catalogue", requireAdmin, roomHandler.CreateDraft)
-			rooms.PUT("/catalogue/properties/:id", requireAdmin, roomHandler.EditProperty)
-			rooms.PUT("/catalogue/units/:id", requireAdmin, roomHandler.EditUnit)
-			rooms.GET("/catalogue/units/:id/calendar", requireAdmin, roomHandler.Calendar)
-			rooms.POST("/catalogue/units/:id/blocks", requireAdmin, roomHandler.BlockDates)
-			rooms.DELETE("/catalogue/units/:id/blocks/:block", requireAdmin, roomHandler.ReopenDates)
-			rooms.POST("/:id/publish", requireAdmin, roomHandler.Publish)
+			rooms.GET("/catalogue/properties/:id/managers", requireAdmin, roomHandler.Managers)
+			rooms.PUT("/catalogue/properties/:id/managers/:subject", requireAdmin, roomHandler.SetManager)
+			rooms.DELETE("/catalogue/properties/:id/managers/:subject", requireAdmin, roomHandler.SetManager)
+			rooms.GET("/catalogue", roomHandler.CatalogueAccess, roomHandler.Catalogue)
+			rooms.POST("/catalogue", roomHandler.CatalogueAccess, roomHandler.CreateDraft)
+			rooms.PUT("/catalogue/properties/:id", roomHandler.CatalogueAccess, roomHandler.EditProperty)
+			rooms.PUT("/catalogue/units/:id", roomHandler.CatalogueAccess, roomHandler.EditUnit)
+			rooms.GET("/catalogue/units/:id/calendar", roomHandler.CatalogueAccess, roomHandler.Calendar)
+			rooms.POST("/catalogue/units/:id/blocks", roomHandler.CatalogueAccess, roomHandler.BlockDates)
+			rooms.DELETE("/catalogue/units/:id/blocks/:block", roomHandler.CatalogueAccess, roomHandler.ReopenDates)
+			rooms.POST("/:id/publish", roomHandler.CatalogueAccess, roomHandler.Publish)
 			rooms.GET("", roomHandler.GetAllRooms)
 			rooms.GET("/:id", roomHandler.GetRoom)
 			rooms.PUT("/:id", requireAdmin, roomHandler.UpdateRoom)    // Admin only
