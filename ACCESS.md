@@ -22,6 +22,8 @@
 | GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
 | GET /api/rooms/catalogue | Только admin. Объекты, опубликованные варианты и черновики |
 | POST /api/rooms/catalogue | Только admin. Новый объект с первым вариантом или добавление варианта в существующий объект |
+| PUT /api/rooms/catalogue/properties/:id | Только admin. Данные и галерея объекта. При действующих резервах и бронях защищены тип и адрес |
+| PUT /api/rooms/catalogue/units/:id | Только admin. Данные и галерея варианта. При действующих резервах и бронях доступны только описание и фотографии |
 | POST /api/rooms/{id}/publish | Только admin. Room проверяет активный тариф в Pricing |
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
