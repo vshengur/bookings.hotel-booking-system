@@ -27,12 +27,43 @@ type Catalogue struct {
 }
 
 type PropertyInput struct {
+	PropertyFields
+	Photo string `json:"photo" binding:"max=1000"`
+}
+
+type PropertyFields struct {
 	Name         string `json:"name" binding:"required,max=200"`
 	PropertyType string `json:"property_type" binding:"required,oneof=hotel hostel aparthotel resort guesthouse villa holiday_home cabin"`
 	City         string `json:"city" binding:"required,max=100"`
 	Country      string `json:"country" binding:"required,max=100"`
 	Address      string `json:"address" binding:"required,max=300"`
-	Photo        string `json:"photo" binding:"max=1000"`
+}
+
+type GalleryPhoto struct {
+	URL         string `json:"url" binding:"required,max=1000"`
+	Title       string `json:"title" binding:"max=200"`
+	Description string `json:"description" binding:"max=2000"`
+}
+
+type CatalogueEdit struct {
+	UpdatedAt time.Time      `json:"updated_at" binding:"required"`
+	Photos    []GalleryPhoto `json:"photos" binding:"required,max=12,dive"`
+}
+
+type PropertyEdit struct {
+	CatalogueEdit
+	PropertyFields
+}
+
+type UnitEdit struct {
+	CatalogueEdit
+	RoomNumber  string  `json:"room_number" binding:"required,max=50"`
+	RoomType    string  `json:"room_type" binding:"required,max=50"`
+	Floor       *int    `json:"floor" binding:"required,min=-10,max=250"`
+	Capacity    int     `json:"capacity" binding:"required,min=1,max=20"`
+	BedType     string  `json:"bed_type" binding:"required,max=100"`
+	Size        float64 `json:"size" binding:"required,min=0.01,max=99999999"`
+	Description *string `json:"description" binding:"required,max=2000"`
 }
 
 type DraftRequest struct {

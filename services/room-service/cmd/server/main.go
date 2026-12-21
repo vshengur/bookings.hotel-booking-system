@@ -160,6 +160,8 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 			rooms.POST("", requireAdmin, roomHandler.CreateRoom) // Admin only
 			rooms.GET("/catalogue", requireAdmin, roomHandler.Catalogue)
 			rooms.POST("/catalogue", requireAdmin, roomHandler.CreateDraft)
+			rooms.PUT("/catalogue/properties/:id", requireAdmin, roomHandler.EditProperty)
+			rooms.PUT("/catalogue/units/:id", requireAdmin, roomHandler.EditUnit)
 			rooms.POST("/:id/publish", requireAdmin, roomHandler.Publish)
 			rooms.GET("", roomHandler.GetAllRooms)
 			rooms.GET("/:id", roomHandler.GetRoom)

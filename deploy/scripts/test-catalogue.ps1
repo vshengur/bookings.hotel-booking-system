@@ -1,5 +1,6 @@
 #Requires -Version 7.4
 param([Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
+    [ValidatePattern('^[\w.-]+$')][string]$RoomTag = $Tag,
     [ValidatePattern('^[\w.-]+$')][string]$AuthTag = $Tag, [switch]$Preview)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -54,7 +55,7 @@ try {
     $null=Start-CatalogueFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
         '-e',"DB_PASSWORD=$pw",'-e',"JWT_SECRET=$secret","hotel-booking/auth-service:$AuthTag")
     $null=Start-CatalogueFixture room-service @('-e','DB_HOST=postgres','-e',"DB_PASSWORD=$pw",
-        '-e',"BOOKING_SERVICE_KEY=$secret","hotel-booking/room-service:$Tag")
+        '-e',"BOOKING_SERVICE_KEY=$secret","hotel-booking/room-service:$RoomTag")
     $null=Start-CatalogueFixture pricing-service @('-e','Database__AutoMigrate=true','-e','ASPNETCORE_URLS=http://+:5003',
         '-e',"ConnectionStrings__DefaultConnection=Host=postgres;Database=pricing_db;Username=postgres;Password=$pw","hotel-booking/pricing-service:$Tag")
     Wait-Catalogue auth { docker exec $pg wget -qO- http://auth-service:8080/health *> $null; return $true }
@@ -116,6 +117,36 @@ server {
     $null=Invoke-CatalogueCheck PUT "/api/pricing/room-price/$($created.id)" 200 @{basePrice=132.75;validFrom=$rate.validFrom;isActive=$true}
     $rates=Invoke-CatalogueCheck GET /api/pricing/active 200 -Token ''
     if (($rates | Where-Object roomId -eq $id).basePrice -ne 132.75) { throw 'Public rate mismatch' }
+    $propertyPath="/api/rooms/catalogue/properties/$($room.hotel_id)"
+    $unitPath="/api/rooms/catalogue/units/$id"
+    $hotelEdit=@{name='Birch Lodge';city='Bath';country='UK';address='15 Park Road';property_type='hotel';
+        updated_at=$published.hotel.updated_at; photos=@(@{url='https://example.invalid/house';title='House'})}
+    $unitEdit=@{room_number='A2';room_type='Twin';floor=1;capacity=3;bed_type='Twin beds';size=31.25;
+        updated_at=$published.updated_at; description='Light and quiet'; photos=@(
+            @{url='https://example.invalid/twin';title='Twin'},@{url='https://example.invalid/garden';title='Garden'})}
+    $null=Invoke-CatalogueCheck PUT $propertyPath 403 $hotelEdit $guest
+    $null=Invoke-CatalogueCheck PUT $unitPath 403 $unitEdit $guest
+    $null=Invoke-CatalogueCheck PUT $unitPath 400 ($unitEdit+@{is_active=$false})
+    $invalid=$unitEdit.Clone()
+    $invalid.photos=@(@{url='http://example.invalid/photo'})
+    $null=Invoke-CatalogueCheck PUT $unitPath 400 $invalid
+    $invalid.photos=@($unitEdit.photos[0],$unitEdit.photos[0])
+    $null=Invoke-CatalogueCheck PUT $unitPath 400 $invalid
+    $null=Invoke-CatalogueCheck PUT $propertyPath 204 $hotelEdit
+    $null=Invoke-CatalogueCheck PUT $unitPath 204 $unitEdit
+    $null=Invoke-CatalogueCheck PUT $propertyPath 412 $hotelEdit
+    $null=Invoke-CatalogueCheck PUT $unitPath 412 $unitEdit
+    $edited=Invoke-CatalogueCheck GET "/api/rooms/$id" 200 -Token ''
+    if ($edited.hotel.name -ne 'Birch Lodge' -or $edited.hotel.images[0].title -ne 'House' -or
+        $edited.room_number -ne 'A2' -or $edited.size -ne 31.25 -or $edited.images.Count -ne 2 -or
+        !$edited.images[0].is_primary -or $edited.images[0].title -ne 'Twin') { throw 'Guest gallery mismatch' }
+    $unitEdit.updated_at=$edited.updated_at
+    $unitEdit.photos=@()
+    $null=Invoke-CatalogueCheck PUT $unitPath 204 $unitEdit
+    $updated=Invoke-CatalogueCheck GET "/api/rooms/search?hotelId=$($room.hotel_id)" 200 -Token ''
+    $price=Invoke-CatalogueCheck GET "/api/pricing/room/$id" 200 -Token ''
+    if ($updated.rooms[0].images -or $updated.rooms[0].hotel.images.Count -ne 1 -or
+        $updated.rooms[0].capacity -ne 3 -or $price.basePrice -ne 132.75) { throw 'Unexpected edit side effects' }
     if ($Preview) {
         $marker=New-TemporaryFile
         Write-Host "Test catalogue $base/start . Stop by removing $marker"

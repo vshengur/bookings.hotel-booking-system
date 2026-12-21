@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,16 +21,67 @@ func validPhoto(raw string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
 }
 
+func propertyDetails(p models.PropertyFields) (*models.Hotel, error) {
+	h := &models.Hotel{Name: strings.TrimSpace(p.Name), PropertyType: p.PropertyType,
+		Country: strings.TrimSpace(p.Country), City: strings.TrimSpace(p.City), Address: strings.TrimSpace(p.Address)}
+	if h.Name == "" || h.Country == "" || h.City == "" || h.Address == "" {
+		return nil, models.ErrInvalidReservation
+	}
+	return h, nil
+}
+
+func validGallery(photos []models.GalleryPhoto) bool {
+	seen := make(map[string]bool)
+	for i := range photos {
+		p := &photos[i]
+		p.URL, p.Title = strings.TrimSpace(p.URL), strings.TrimSpace(p.Title)
+		if !validPhoto(p.URL) || seen[p.URL] {
+			return false
+		}
+		seen[p.URL] = true
+	}
+	return true
+}
+
+func (s *roomService) EditProperty(id int64, input *models.PropertyEdit) error {
+	h, err := propertyDetails(input.PropertyFields)
+	if err != nil || !validGallery(input.Photos) {
+		return models.ErrInvalidReservation
+	}
+	h.ID, h.UpdatedAt = id, input.UpdatedAt
+	for i, p := range input.Photos {
+		if p.Description != "" {
+			return models.ErrInvalidReservation
+		}
+		h.Images = append(h.Images, models.HotelImage{HotelID: id, URL: p.URL, Title: p.Title, IsPrimary: i == 0, SortOrder: i})
+	}
+	return s.repo.EditProperty(h)
+}
+
+func (s *roomService) EditUnit(id int64, input *models.UnitEdit) error {
+	r := &models.Room{ID: id, UpdatedAt: input.UpdatedAt, RoomNumber: strings.TrimSpace(input.RoomNumber),
+		RoomType: strings.TrimSpace(input.RoomType), Capacity: input.Capacity, Size: input.Size, BedType: strings.TrimSpace(input.BedType)}
+	if input.Floor == nil || input.Description == nil || r.RoomType == "" || r.RoomNumber == "" || r.BedType == "" ||
+		math.Round(r.Size*100)/100 != r.Size || !validGallery(input.Photos) {
+		return models.ErrInvalidReservation
+	}
+	r.Floor, r.Description = *input.Floor, strings.TrimSpace(*input.Description)
+	for i, p := range input.Photos {
+		r.Images = append(r.Images, models.RoomImage{RoomID: id, URL: p.URL, Title: p.Title, Description: p.Description, IsPrimary: i == 0, SortOrder: i})
+	}
+	return s.repo.EditUnit(r)
+}
+
 func (s *roomService) CreateDraft(req *models.DraftRequest) (*models.Room, error) {
 	if (req.Property == nil) != (req.HotelID > 0) || req.Room == nil {
 		return nil, models.ErrInvalidReservation
 	}
 	var property *models.Hotel
 	if p := req.Property; p != nil {
-		property = &models.Hotel{Name: strings.TrimSpace(p.Name), PropertyType: p.PropertyType,
-			Country: strings.TrimSpace(p.Country), City: strings.TrimSpace(p.City), Address: strings.TrimSpace(p.Address)}
-		if property.Name == "" || property.Country == "" || property.City == "" || property.Address == "" {
-			return nil, models.ErrInvalidReservation
+		var err error
+		property, err = propertyDetails(p.PropertyFields)
+		if err != nil {
+			return nil, err
 		}
 		if p.Photo != "" {
 			if !validPhoto(p.Photo) {

@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"github.com/vshengur/bookings.room-service/internal/models"
 	"github.com/vshengur/bookings.room-service/internal/services"
 	"gorm.io/gorm"
@@ -13,6 +16,10 @@ import (
 
 func catalogueError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, models.ErrStaleListing):
+		c.Status(http.StatusPreconditionFailed)
+	case errors.Is(err, models.ErrBookedListing):
+		c.JSON(409, gin.H{"code": "active_stay"})
 	case errors.Is(err, models.ErrInvalidReservation):
 		c.Status(400)
 	case errors.Is(err, gorm.ErrRecordNotFound):
@@ -25,6 +32,26 @@ func catalogueError(c *gin.Context, err error) {
 		c.Status(500)
 	}
 }
+
+func saveListing[T any](c *gin.Context, edit func(int64, *T) error) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	var input T
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 192<<10))
+	decoder.DisallowUnknownFields()
+	if err != nil || id < 1 || c.ContentType() != "application/json" || decoder.Decode(&input) != nil ||
+		decoder.Decode(new(any)) != io.EOF || binding.Validator.ValidateStruct(&input) != nil {
+		c.Status(400)
+		return
+	}
+	if err := edit(id, &input); err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.Status(204)
+}
+
+func (h *RoomHandler) EditProperty(c *gin.Context) { saveListing(c, h.service.EditProperty) }
+func (h *RoomHandler) EditUnit(c *gin.Context)     { saveListing(c, h.service.EditUnit) }
 
 func (h *RoomHandler) Catalogue(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")

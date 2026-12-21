@@ -13,6 +13,8 @@ import (
 
 // RoomRepository interface defines room repository methods
 type RoomRepository interface {
+	EditProperty(*models.Hotel) error
+	EditUnit(*models.Room) error
 	Catalogue() (*models.Catalogue, error)
 	CreateDraft(*models.Hotel, *models.Room) error
 	Publish(int64) error
@@ -62,7 +64,7 @@ func accommodationWriteError(err error) error {
 // GetByID retrieves a room by ID with its relationships
 func (r *roomRepository) GetByID(id int64) (*models.Room, error) {
 	var room models.Room
-	err := r.db.Preload("Hotel.Images", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order ASC, id ASC") }).Preload("Amenities").Preload("Images").First(&room, id).Error
+	err := r.db.Preload("Hotel.Images", photoOrder).Preload("Amenities").Preload("Images", photoOrder).First(&room, id).Error
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +73,7 @@ func (r *roomRepository) GetByID(id int64) (*models.Room, error) {
 
 func (r *roomRepository) GetHotels() ([]models.Hotel, error) {
 	var hotels []models.Hotel
-	err := r.db.Preload("Images", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order ASC, id ASC") }).
+	err := r.db.Preload("Images", photoOrder).
 		Where("EXISTS (SELECT FROM rooms WHERE rooms.hotel_id=hotels.id AND rooms.is_active)").Order("name ASC").Find(&hotels).Error
 	return hotels, err
 }
@@ -97,7 +99,7 @@ func (r *roomRepository) GetAll(page, pageSize int) ([]models.Room, int64, error
 		return nil, 0, err
 	}
 
-	err := r.db.Preload("Hotel.Images", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order ASC, id ASC") }).Preload("Amenities").Preload("Images").
+	err := r.db.Preload("Hotel.Images", photoOrder).Preload("Amenities").Preload("Images", photoOrder).
 		Where("is_active = ?", true).
 		Offset(offset).
 		Limit(pageSize).
@@ -112,7 +114,12 @@ func (r *roomRepository) GetAll(page, pageSize int) ([]models.Room, int64, error
 
 // Update updates a room
 func (r *roomRepository) Update(room *models.Room) error {
-	return accommodationWriteError(r.db.Omit("Hotel").Session(&gorm.Session{FullSaveAssociations: true}).Save(room).Error)
+	return accommodationWriteError(r.db.Transaction(func(tx *gorm.DB) error {
+		if err := checkUnitEdit(tx, room, true); err != nil {
+			return err
+		}
+		return tx.Omit("Hotel").Session(&gorm.Session{FullSaveAssociations: true}).Save(room).Error
+	}))
 }
 
 // Delete soft deletes a room
@@ -215,7 +222,7 @@ func (r *roomRepository) Search(req *models.SearchRoomsRequest) ([]models.Room, 
 	offset := (page - 1) * pageSize
 
 	var rooms []models.Room
-	err := query.Preload("Hotel.Images", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order ASC, id ASC") }).Preload("Amenities").Preload("Images").
+	err := query.Preload("Hotel.Images", photoOrder).Preload("Amenities").Preload("Images", photoOrder).
 		Offset(offset).
 		Limit(pageSize).
 		Find(&rooms).Error

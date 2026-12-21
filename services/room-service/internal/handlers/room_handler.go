@@ -149,6 +149,10 @@ func (h *RoomHandler) UpdateRoom(c *gin.Context) {
 	room, err := h.service.UpdateRoom(id, &req)
 	if err != nil {
 		logger.Log.Error("Failed to update room", zap.Error(err))
+		if errors.Is(err, models.ErrBookedListing) || errors.Is(err, models.ErrStaleListing) {
+			catalogueError(c, err)
+			return
+		}
 		if errors.Is(err, models.ErrReservationConflict) {
 			writeReservationError(c, err)
 			return

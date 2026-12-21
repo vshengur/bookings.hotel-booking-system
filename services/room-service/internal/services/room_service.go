@@ -12,6 +12,8 @@ import (
 
 // RoomService interface defines room service methods
 type RoomService interface {
+	EditProperty(int64, *models.PropertyEdit) error
+	EditUnit(int64, *models.UnitEdit) error
 	Catalogue() (*models.Catalogue, error)
 	CreateDraft(*models.DraftRequest) (*models.Room, error)
 	Publish(int64) error

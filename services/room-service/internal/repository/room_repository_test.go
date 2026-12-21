@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -130,6 +131,81 @@ func TestCatalogueDraft(t *testing.T) {
 	if _, err := repo.ReserveRoom(room.ID, start, end, "after", time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCatalogueEditsPreserveStaysAndCheckVersions(t *testing.T) {
+	repo, db := testRepository(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() models.Room { t.Helper(); r, err := repo.GetByID(1); must(err); return *r }
+	before := read()
+	h := before.Hotel
+	h.Name = "Meadow House"
+	h.Images = []models.HotelImage{{HotelID: h.ID, URL: "https://example.org/cover", IsPrimary: true}}
+	must(repo.EditProperty(&h))
+	old := before.Hotel
+	if !errors.Is(repo.EditProperty(&old), models.ErrStaleListing) {
+		t.Fatal("stale property accepted")
+	}
+	next := read()
+	if next.Hotel.Name != h.Name || len(next.Hotel.Images) != 1 {
+		t.Fatal("property edit lost")
+	}
+	next.Floor = 0
+	next.Images = []models.RoomImage{{RoomID: 1, URL: "https://example.org/b", SortOrder: 1}, {RoomID: 1, URL: "https://example.org/a", IsPrimary: true}}
+	must(repo.EditUnit(&next))
+	if !errors.Is(repo.EditUnit(&before), models.ErrStaleListing) {
+		t.Fatal("stale unit accepted")
+	}
+	changed := read()
+	if changed.Floor != 0 || !changed.IsActive || len(changed.Images) != 2 || changed.Images[0].URL != "https://example.org/a" {
+		t.Fatal("zero floor, publication or gallery lost")
+	}
+	bad := changed.Hotel
+	bad.Name = "Should roll back"
+	bad.Images = []models.HotelImage{{HotelID: h.ID, IsPrimary: true}, {HotelID: h.ID, IsPrimary: true}}
+	if repo.EditProperty(&bad) == nil || read().Hotel.Name != h.Name || len(read().Hotel.Images) != 1 {
+		t.Fatal("partial gallery write")
+	}
+	start := time.Now().UTC().AddDate(0, 0, 7).Truncate(24 * time.Hour)
+	end := start.AddDate(0, 0, 3)
+	_, err := repo.ReserveRoom(1, start, end, "protected", time.Now().Add(time.Minute))
+	must(err)
+	for _, confirmed := range []bool{false, true} {
+		if confirmed {
+			must(repo.ConfirmRoom(1, "protected"))
+		}
+		r := read()
+		r.Capacity++
+		if !errors.Is(repo.EditUnit(&r), models.ErrBookedListing) || !errors.Is(repo.Update(&r), models.ErrBookedListing) {
+			t.Fatal("active stay did not block capacity change")
+		}
+		p := r.Hotel
+		p.City = "Elsewhere"
+		if !errors.Is(repo.EditProperty(&p), models.ErrBookedListing) {
+			t.Fatal("active stay allowed relocation")
+		}
+		r = read()
+		r.Description = "Garden view"
+		r.Images = nil
+		must(repo.EditUnit(&r))
+		if got := read(); got.Description != r.Description || len(got.Images) != 0 || got.Capacity != before.Capacity {
+			t.Fatal("description or gallery mismatch")
+		}
+		var count int64
+		must(db.Model(&models.RoomAvailability{}).Where("room_id=1 AND booking_reference='protected'").Count(&count).Error)
+		if count != 1 {
+			t.Fatal("stay lost")
+		}
+	}
+	must(repo.ReleaseRoom(1, "protected"))
+	last := read()
+	last.Capacity++
+	must(repo.EditUnit(&last))
 }
 
 func period() (time.Time, time.Time) {
