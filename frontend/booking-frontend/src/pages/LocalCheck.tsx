@@ -137,9 +137,9 @@ export default function LocalCheck() {
     if (rooms.length < (quick ? 3 : 4)) throw new Error('Not enough available rooms.');
     const rates = await getActiveRoomPrices();
     const make = (room: Room) => {
-      const { amount, currency } = nightlyRate(room, rates);
+      const { amount, currency, amounts } = nightlyRate(room, rates, checkIn, checkOut);
       return { guestId, bookingId: crypto.randomUUID(), checkIn, checkOut,
-        items: [{roomId: room.id, adults: 2, children: 0, nights: 2, pricePerNight: {amount, currency}}] };
+        items: [{roomId: room.id, adults: 2, children: 0, nights: 2, pricePerNight: {amount, currency}, nightlyAmounts: amounts}] };
     };
     type TestBooking = ReturnType<typeof make>;
     async function availability(x: TestBooking, expected: boolean) {

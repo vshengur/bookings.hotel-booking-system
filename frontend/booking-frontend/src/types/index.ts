@@ -117,6 +117,7 @@ export interface SearchParams {
 }
 
 export interface RoomPrice {
+  periods: { start: string; end: string; amount: number }[];
   roomId: number;
   basePrice: number;
   currency: string;

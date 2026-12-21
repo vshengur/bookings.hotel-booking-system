@@ -148,6 +148,9 @@ export default function Catalogue() {
   }
   if (!data) return <div role="status">{error || 'Loading properties…'} {error && <button onClick={() => { setError(''); setAttempt(n => n + 1); }}>Retry</button>}</div>;
   if (calendar && hotel) return <RoomCalendar owner={owner} room={calendar} hotel={hotel}
+    rate={rateFor(calendar)}
+    onRate={updated => setData({ ...data, rates: data.rates.map(r => r.id === updated.id ? updated : r) })}
+    reload={() => { setCalendar(undefined); open(); setData(undefined); setAttempt(n => n+1); }}
     close={() => { setCalendar(undefined); open(); }} />;
   if (listing) return <ListingEditor owner={owner} listing={listing} cancel={() => openListing()} refresh={refreshListing}
     readFields={fields => listing.kind === 'property' ? propertyFields(reader(fields)) : roomFields(reader(fields))}>

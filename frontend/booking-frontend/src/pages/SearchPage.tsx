@@ -2,7 +2,7 @@ import Icon from '../components/Icon';
 import GuestsField from '../components/GuestsField';
 import FeaturedHotels from '../components/FeaturedHotels';
 import PropertyImage from '../components/PropertyImage';
-import { useNightlyRate } from '../useNightlyRate';
+import { maxStay, useNightlyRate } from '../useNightlyRate';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getHotels, getMyBookings, searchAllRooms } from '../api/gateway';
@@ -47,8 +47,8 @@ export default function SearchPage() {
   function formatPrice(room: Room) {
     if (pricing.error) return 'Price unavailable';
     if (!pricing.ready) return 'Loading price…';
-    const { amount, currency, simulated } = pricing.rate(room);
-    return `${amount} ${currency} / night${simulated ? ' (test rate)' : ''}`;
+    const { total, amounts, currency, simulated } = pricing.rate(room);
+    return `${total.toFixed(2)} ${currency} · ${amounts.length} ${amounts.length === 1 ? 'night' : 'nights'}${simulated ? ' (test rate)' : ''}`;
   }
   const { params, setParams } = useSearch();
   const criteria = JSON.stringify(params);
@@ -87,6 +87,9 @@ export default function SearchPage() {
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault(); setError(''); setConflictBookings([]); setRooms([]); setSearched(false); setExpandedHotels([]); setPage(1); setLoading(true);
     try {
+      if ((Date.parse(params.checkOut) - Date.parse(params.checkIn)) / 86400000 > maxStay)
+        throw new Error(`Choose up to ${maxStay} nights.`);
+      pricing.reload();
       const result = await searchAllRooms(params.checkIn, params.checkOut, params.adults, params.children, 0, params.hotelQuery, params.propertyType);
       if (result.some(room => !room.hotel_id || !room.hotel?.name)) throw new Error('Hotel catalogue is unavailable or needs updating.');
       setRooms(result);
@@ -163,7 +166,7 @@ export default function SearchPage() {
     {pagination}
     <div className="hotel-results" key={currentPage}>{visibleHotels.map(hotelRooms => {
       const hotel = hotelRooms[0].hotel; const hotelId = hotel.id; const preview = hotelRooms.slice(0, 3);
-      const best = hotelRooms.reduce((a, b) => pricing.rate(a).amount <= pricing.rate(b).amount ? a : b);
+      const best = hotelRooms.reduce((a, b) => pricing.rate(a).total <= pricing.rate(b).total ? a : b);
       const singleCurrency = hotelRooms.every(room => pricing.rate(room).currency === pricing.rate(best).currency);
       return <article key={hotelId} className="hotel-result-card">
         <Link to={`/hotels/${hotelId}`} className="hotel-card-link">

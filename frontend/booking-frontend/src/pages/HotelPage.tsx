@@ -18,7 +18,6 @@ export default function HotelPage() {
   const [rooms, setRooms] = useState<Room[]>();
   const [error, setError] = useState('');
   const pricing = useNightlyRate();
-  const nights = Math.max(1, Math.round((Date.parse(params.checkOut) - Date.parse(params.checkIn)) / 86400000));
   const { user } = useAuth();
   const profile = useContext(ProfileContext)?.profile;
   const { choice } = useRoomOrder(user?.sub);
@@ -68,7 +67,7 @@ export default function HotelPage() {
             <p><Icon name="guests" size={16} /> {room.capacity} {room.capacity === 1 ? 'guest' : 'guests'} · {room.size} m² · Floor {room.floor}{room.bed_type && ' · ' + room.bed_type}</p>
           </div>
           <div className="room-card-rate">
-            {price ? <StayPrice rate={price} nights={nights} /> : pricing.error ? 'Price unavailable' : 'Loading price…'}
+            {price ? <StayPrice rate={price} /> : pricing.error ? 'Price unavailable' : 'Loading price…'}
             <span className="room-card-cta">View &amp; book <Icon name="arrow" size={16} /></span>
           </div>
         </button>;

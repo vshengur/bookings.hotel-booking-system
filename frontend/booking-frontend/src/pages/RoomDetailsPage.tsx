@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { getRoom, checkRoomAvailability, getMyBookings } from '../api/gateway';
 import { previewUrl } from '../photo';
 import Icon from '../components/Icon';
-import StayPrice from '../components/StayPrice';
+import StayPrice, { NightlyBreakdown } from '../components/StayPrice';
 import { useNightlyRate } from '../useNightlyRate';
 import { useSearch } from '../useSearch';
 import { getGuestId, isAuthenticated } from '../auth';
@@ -176,7 +176,7 @@ export default function RoomDetailsPage() {
 
       {/* ── Dates + Book button ── */}
       <div className="booking-summary">
-        {pricing.ready ? <StayPrice rate={pricing.rate(room)} nights={nights} /> :
+        {pricing.ready ? <><StayPrice rate={pricing.rate(room)} /><NightlyBreakdown rate={pricing.rate(room)} /></> :
           <p role="status">{pricing.error ? 'Price unavailable. Please try again later.' : 'Loading price…'}</p>}
         <p>
           <strong>{params.checkIn}</strong> → <strong>{params.checkOut}</strong>

@@ -243,6 +243,7 @@ export function getHotels(): Promise<{ hotels: Hotel[] }> {
 }
 
 export interface ManagedRate extends RoomPrice {
+  revision: number;
   id: number;
   validFrom: string;
   validTo: string | null;
@@ -314,7 +315,12 @@ export function publishDraft(owner: string, roomId: number) {
 }
 
 export function getActiveRoomPrices(): Promise<RoomPrice[]> {
-  return request('/api/pricing/active');
+  return request('/api/pricing/active', { cache: 'no-store' });
+}
+
+export function changeCalendarRate(owner: string, rate: ManagedRate, start: string, end: string, amount: number | null) {
+  return manage<ManagedRate>(owner, `/api/pricing/room-price/${rate.id}/calendar`, 'PUT',
+    { start, end, amount, revision: rate.revision });
 }
 
 export function getRoom(id: number): Promise<Room> {
@@ -343,6 +349,7 @@ export interface CreateBookingPayload {
     children: number;
     nights: number;
     pricePerNight: { amount: number; currency: string };
+    nightlyAmounts: number[];
   }[];
   promoCode?: string;
 }

@@ -1,11 +1,26 @@
-import type { nightlyRate } from '../useNightlyRate';
+import { dateAt, type nightlyRate } from '../useNightlyRate';
 
-export default function StayPrice({ rate, nights }: { rate: ReturnType<typeof nightlyRate>; nights: number }) {
-  const { amount, currency, simulated } = rate;
-  const total = (Math.round(amount * 100) * nights / 100).toFixed(2);
+type Rate = ReturnType<typeof nightlyRate>;
+
+export default function StayPrice({ rate }: { rate: Rate }) {
+  const { amount, amounts, total, currency, simulated, varies } = rate;
   return <span className="stay-price">
-    <strong>{total} {currency}</strong>
-    <span>{nights > 1 ? `${nights} nights · ${amount.toFixed(2)} ${currency} / night` : '1 night'}
+    <strong>{total.toFixed(2)} {currency}</strong>
+    <span>{amounts.length > 1 ? `${amounts.length} nights · ${varies ? 'Rates vary by date' : amount.toFixed(2) + ' ' + currency + ' / night'}` : '1 night'}
       {simulated && ' (test rate)'}</span>
   </span>;
+}
+
+export function NightlyBreakdown({ rate }: { rate: Rate }) {
+  const { start, amounts, currency } = rate;
+  if (amounts.length <= 1) return null;
+  return <details className="nightly-breakdown" open={rate.varies && amounts.length <= 7}>
+    <summary>Price by night</summary>
+    <dl>{amounts.map((amount, i) => {
+      const day = dateAt(start, i);
+      return <div key={day}><dt><time dateTime={day}>{new Date(day).toLocaleDateString('en-GB',
+        { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC', year: 'numeric' })}</time></dt>
+        <dd>{amount.toFixed(2)} {currency}</dd></div>;
+    })}</dl>
+  </details>;
 }
