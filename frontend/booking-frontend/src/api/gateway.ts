@@ -428,3 +428,22 @@ export function assignManager(owner: string, id: number, manager: string, grant:
   if (getUserInfo()?.role !== 'admin') throw new Error('Session changed');
   return manage<void>(owner, managerPath(id) + '/' + encodeURIComponent(manager), grant ? 'PUT' : 'DELETE');
 }
+
+export type RoleAccount = Manager & { role: 'guest' | 'manager'; version: string };
+
+export function roleAccounts(signal: AbortSignal) {
+  return request<RoleAccount[]>('/api/auth/property-roles', { cache: 'no-store', signal });
+}
+
+export function assignedProperties(subject: string, signal: AbortSignal) {
+  return request<number[]>(`/api/rooms/catalogue/managers/${encodeURIComponent(subject)}/properties`, { cache: 'no-store', signal });
+}
+
+export function changePropertyRole(owner: string, account: RoleAccount, role: RoleAccount['role']) {
+  if (getUserInfo()?.role !== 'admin') throw new Error('Session changed');
+  return manage<void>(owner, '/api/auth/property-roles/' + encodeURIComponent(account.id), 'PUT', { role, version: account.version });
+}
+
+export function createMissingRates(owner: string, roomIds: number[], basePrice: number) {
+  return manage<void>(owner, '/api/pricing/room-price/batch', 'POST', { roomIds, basePrice });
+}

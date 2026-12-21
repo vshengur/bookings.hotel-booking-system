@@ -84,3 +84,39 @@
   .access-member > button, .access-grant button { width: 100%; }
   .access-member > div:first-of-type { flex-basis: 130px; }
 }
+
+.studio-tools, .rate-select, .studio .rate-line, .studio button.role-person, .studio-tools button {
+  display: flex; align-items: center; gap: .9rem;
+}
+.studio-tools, .rate-select { flex-wrap: wrap; }
+.studio-tools button {
+  flex: 1 1 280px; min-width: 0; padding: 1.1rem 1.3rem; text-align: left; white-space: normal;
+  background: linear-gradient(115deg, var(--mint), white); color: var(--dark); border: 1px solid var(--line); border-radius: 18px;
+}
+.studio-tools button:hover, .studio button.role-person:hover, label.rate-line:hover { background: var(--mint); }
+.studio-tools span, .rate-line span, .role-person span { flex: 1; overflow-wrap: anywhere; }
+.studio-tools em, .rate-line em, .role-person em {
+  display: block; font-size: .84rem; color: var(--muted); font-style: normal; font-weight: 400; margin-top: .22rem;
+}
+.studio-tools b, .role-person b {
+  display: grid; place-items: center; border-radius: 2rem; min-width: 2.2rem; height: 2.2rem;
+  padding: 0 .5rem; background: var(--dark); color: white;
+}
+.studio button.role-person, .studio .rate-line {
+  width: 100%; white-space: normal; border: none; border-top: 1px solid var(--line); border-radius: 0;
+  background: transparent; text-align: left; color: var(--ink); padding: 1rem .45rem;
+}
+.studio .role-person b { background: var(--mint); color: var(--sea); }
+.role-review, .rate-line, .studio-price { overflow-wrap: anywhere; }
+.role-review .studio-success { margin-top: 1rem; }
+.rate-select { justify-content: space-between; margin: .9rem 0; }
+.rate-list { max-height: min(60vh, 640px); overflow: auto; }
+.studio label.rate-line { cursor: pointer; transition: background-color .15s; }
+.studio label.rate-line:has(:checked) { background: var(--mint); }
+.studio .rate-line input { width: 1.25rem; height: 1.25rem; accent-color: var(--sea); flex-shrink: 0; }
+.studio .rate-line strong { color: var(--sea); max-width: 45%; }
+@media (max-width: 560px) {
+  .studio button.role-person { gap: .55rem; }
+  .studio .role-person b { display: none; }
+  .rate-list { max-height: 42vh; }
+}

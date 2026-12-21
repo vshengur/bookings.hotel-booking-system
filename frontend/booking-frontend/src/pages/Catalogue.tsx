@@ -6,6 +6,8 @@ import { ACCOMMODATION_TYPE_LABEL, PROPERTY_TYPE_LABEL, type AccommodationType, 
 import Icon from '../components/Icon';
 import PropertyImage from '../components/PropertyImage';
 import ListingEditor from './ListingEditor';
+import AccountRoles from './AccountRoles';
+import MissingRates from './MissingRates';
 import PropertyAccess from './PropertyAccess';
 import RoomCalendar from './RoomCalendar';
 import './catalogue.css';
@@ -70,6 +72,7 @@ function RoomFields({ room, title }: { room?: Room; title: string }) {
 export default function Catalogue() {
   const { sub: owner, role } = useAuth().user!;
   const admin = role === 'admin';
+  const [tool, setTool] = useState<'roles' | 'rates'>();
   const [showAccess, setShowAccess] = useState(false);
   const [data, setData] = useState<CatalogueData>();
   const [selected, setSelected] = useState(0);
@@ -157,6 +160,21 @@ export default function Catalogue() {
     } finally { setBusy(false); }
   }
   if (!data) return <div role="status">{error || 'Loading properties…'} {error && <button onClick={() => { setError(''); setAttempt(n => n + 1); }}>Retry</button>}</div>;
+  function closeTool() {
+    setTool(undefined);
+    open();
+  }
+  if (tool === 'roles' && admin) return <AccountRoles owner={owner} hotels={data.hotels} close={closeTool} />;
+  const rated = new Set(data.rates.map(rate => rate.roomId));
+  const missing = data.rooms.filter(room => !rated.has(room.id));
+  if (tool === 'rates') return <MissingRates owner={owner} rooms={missing} hotels={data.hotels} close={closeTool}
+    reload={message => {
+      try { sessionStorage.removeItem('hotel_search_results'); } catch { /* optional cache */ }
+      closeTool();
+      setNotice(message);
+      setData(undefined);
+      setAttempt(n => n + 1);
+    }} />;
   if (calendar && hotel) return <RoomCalendar owner={owner} room={calendar} hotel={hotel}
     rate={rateFor(calendar)}
     onRate={updated => setData({ ...data, rates: data.rates.map(r => r.id === updated.id ? updated : r) })}
@@ -179,6 +197,12 @@ export default function Catalogue() {
     {notice && <p className="studio-success" role="status">{notice} {rooms.some(r => r.is_active) && <Link to={`/hotels/${selected}`}>View as guest →</Link>}</p>}
     {!edit ? <>
       <div className="studio-stats">{data.hotels.length} {data.hotels.length === 1 ? 'property' : 'properties'} · {data.rooms.length - draftCount} published · {draftCount} {draftCount === 1 ? 'draft' : 'drafts'}</div>
+      <div className="studio-tools">
+        <button onClick={() => { open(); setTool('rates'); }}><Icon name="dates" /><span>Missing rates
+          <em>{missing.length ? 'Set nightly prices in bulk' : 'All rooms have a rate'}</em></span><b>{missing.length}</b></button>
+        {admin && <button onClick={() => { open(); setShowAccess(false); setTool('roles'); }}><Icon name="guests" />
+          <span>Account roles<em>Review managers and guests</em></span><Icon name="arrow" /></button>}
+      </div>
       <section className="studio-panel">
         {!admin && !hotel ? <><h2>No properties assigned yet</h2><p>Ask an administrator to assign your property, then refresh access.</p></> : <label>Choose property<select value={hotel?.id ?? ''} onChange={event => { setSelected(Number(event.target.value)); setNotice(''); setShowAccess(false); }}>
           {data.hotels.map(h => <option key={h.id} value={h.id}>{h.name} · {h.city}{data.rooms.some(r => r.hotel_id === h.id && !r.is_active) ? ' · Draft' : ''}</option>)}

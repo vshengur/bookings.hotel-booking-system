@@ -65,7 +65,7 @@ export default function PropertyAccess({ owner, hotel }: { owner: string; hotel:
           </div>;
         })}
         {!access.assigned.length && <p>No managers assigned. Only administrators can edit this property.</p>}
-        {!access.managers.length && <p>Assign the manager role in Auth to make an account available here.</p>}
+        {!access.managers.length && <p>Use Account roles to make a guest a manager, then assign them here.</p>}
         {!!available?.length && <div className="access-grant">
           <label>Assign a manager<select value={selected} disabled={saving} onChange={e => setSelected(e.target.value)}>
             <option value="">Select an account</option>
