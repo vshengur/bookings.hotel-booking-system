@@ -1,7 +1,8 @@
 #Requires -Version 7.4
 param([Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
     [ValidatePattern('^[\w.-]+$')][string]$RoomTag = $Tag,
-    [ValidatePattern('^[\w.-]+$')][string]$AuthTag = $Tag, [switch]$Preview, [switch]$CheckBooking)
+    [ValidatePattern('^[\w.-]+$')][string]$AuthTag = $Tag,
+    [ValidatePattern('^[\w.-]+$')][string]$BookingTag = $Tag, [switch]$Preview, [switch]$CheckBooking)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $network = 'catalogue-' + [guid]::NewGuid().ToString('N')
@@ -27,10 +28,10 @@ function Wait-Catalogue([string]$Name, [scriptblock]$Test) {
 function ConvertTo-CatalogueBase64([byte[]]$Bytes) {
     [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
 }
-function New-CatalogueSession([string]$Role) {
+function New-CatalogueSession([string]$Role,[string]$AliasName=$Role) {
     $owner = [guid]::NewGuid()
-    Invoke-CatalogueSql auth_test "INSERT INTO users(user_id,email,role) VALUES ('$owner','$Role@example.invalid','$Role')"
-    $claims = @{sub="$owner";email="$Role@example.invalid";role=$Role;name="Test $Role";exp=[DateTimeOffset]::UtcNow.AddMinutes(20).ToUnixTimeSeconds()} | ConvertTo-Json -Compress
+    Invoke-CatalogueSql auth_test "INSERT INTO users(user_id,email,role) VALUES ('$owner','$AliasName@example.invalid','$Role')"
+    $claims = @{sub="$owner";email="$AliasName@example.invalid";role=$Role;name="Test $AliasName";exp=[DateTimeOffset]::UtcNow.AddMinutes(20).ToUnixTimeSeconds()} | ConvertTo-Json -Compress
     $header = ConvertTo-CatalogueBase64 ([Text.Encoding]::UTF8.GetBytes('{"alg":"HS256","typ":"JWT"}'))
     $unsigned = $header + '.' + (ConvertTo-CatalogueBase64 ([Text.Encoding]::UTF8.GetBytes($claims)))
     $signature = [Security.Cryptography.HMACSHA256]::HashData([Text.Encoding]::UTF8.GetBytes($secret),[Text.Encoding]::UTF8.GetBytes($unsigned))
@@ -62,6 +63,8 @@ try {
     Wait-Catalogue auth { docker exec $pg wget -qO- http://auth-service:8080/health *> $null; return $true }
     $admin=New-CatalogueSession admin
     $guest=New-CatalogueSession guest
+    $first=New-CatalogueSession manager ava
+    $second=New-CatalogueSession manager leo
     $bookingProxy=''
     if ($CheckBooking) {
         Invoke-CatalogueSql postgres 'CREATE DATABASE payment'
@@ -74,11 +77,11 @@ try {
         $common=@('-e','RabbitMq__Host=rabbitmq','-e','RabbitMq__Username=booking','-e',"RabbitMq__Password=$pw",
             '-e',"BOOKING_SERVICE_KEY=$secret",'-e','ASPNETCORE_URLS=http://+:80')
         $null=Start-CatalogueFixture payment-service ($common+@('-e',"ConnectionStrings__Db=${connection}payment",
-            '-e','ASPNETCORE_ENVIRONMENT=Development','-e','Payment__EnablePspSimulation=true',"hotel-booking/payment-service:$Tag"))
+            '-e','ASPNETCORE_ENVIRONMENT=Development','-e','Payment__EnablePspSimulation=true',"hotel-booking/payment-service:$BookingTag"))
         $null=Start-CatalogueFixture bookings-service ($common+@('-e',"ConnectionStrings__Postgres=${connection}postgres",
             '-e','ConnectionStrings__Mongo=mongodb://mongodb','-e','PaymentService__Url=http://payment-service:80',
             '-e','RoomService__Url=http://room-service:8083','-e','PricingService__Url=http://pricing-service:5003',
-            "hotel-booking/bookings-service:$Tag"))
+            "hotel-booking/bookings-service:$BookingTag"))
         $bookingProxy='location /api/booking { proxy_pass http://bookings-service; }
             location = /payment/intent { proxy_pass http://payment-service; }
             location /payment/simulate/ { proxy_pass http://payment-service; }'
@@ -89,6 +92,7 @@ try {
         $dist=(Resolve-Path "$PSScriptRoot/../../frontend/booking-frontend/dist").Path
         $options+=@('-v',"${dist}:/usr/share/nginx/html:ro")
         $start="location = /start { return 302 /manage?token=$admin; }"
+        $start+=" location = /ava { return 302 /manage?token=$first; } location = /leo { return 302 /manage?token=$second; }"
         if ($CheckBooking) { $start+=" location = /guest { return 302 /?token=$guest; }" }
     }
     $proxy=Start-CatalogueFixture proxy ($options+@('nginx:1.27-alpine'))
@@ -100,6 +104,7 @@ server {
     root /usr/share/nginx/html;
     $start
     $bookingProxy
+    location = /api/auth/managers { proxy_pass http://auth-service:8080/managers; }
     location /api/rooms { proxy_pass http://room-service:8083; }
     location /api/hotels { proxy_pass http://room-service:8083; }
     location /api/pricing { proxy_pass http://pricing-service:5003; }
@@ -156,8 +161,25 @@ server {
     $null=Invoke-CatalogueCheck PUT $unitPath 400 $invalid
     $invalid.photos=@($unitEdit.photos[0],$unitEdit.photos[0])
     $null=Invoke-CatalogueCheck PUT $unitPath 400 $invalid
-    $null=Invoke-CatalogueCheck PUT $propertyPath 204 $hotelEdit
-    $null=Invoke-CatalogueCheck PUT $unitPath 204 $unitEdit
+    $directory=Invoke-CatalogueCheck GET /api/auth/managers 200
+    $ava=($directory | Where-Object email -eq 'ava@example.invalid').id
+    $leo=($directory | Where-Object email -eq 'leo@example.invalid').id
+    if (!$ava -or !$leo -or $directory.Count -ne 2) { throw 'Invalid manager directory' }
+    $access="$propertyPath/managers"
+    $null=Invoke-CatalogueCheck GET /api/auth/managers 403 -Token $first
+    $null=Invoke-CatalogueCheck GET $access 403 -Token $first
+    $null=Invoke-CatalogueCheck PUT "$access/$ava" 403 -Token $first
+    $guestId=Invoke-CatalogueSql auth_test "SELECT user_id FROM users WHERE email='guest@example.invalid'"
+    $null=Invoke-CatalogueCheck PUT "$access/$guestId" 404
+    $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
+    $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
+    if (@(Invoke-CatalogueCheck GET $access 200).Count -ne 1) { throw 'Duplicate assignment' }
+    $null=Invoke-CatalogueCheck DELETE "$access/$ava" 403 -Token $first
+    $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 403 $draft $first
+    $null=Invoke-CatalogueCheck PUT $propertyPath 404 $hotelEdit $second
+    $null=Invoke-CatalogueCheck PUT $unitPath 404 $unitEdit $second
+    $null=Invoke-CatalogueCheck PUT $propertyPath 204 $hotelEdit $first
+    $null=Invoke-CatalogueCheck PUT $unitPath 204 $unitEdit $first
     $null=Invoke-CatalogueCheck PUT $propertyPath 412 $hotelEdit
     $null=Invoke-CatalogueCheck PUT $unitPath 412 $unitEdit
     $edited=Invoke-CatalogueCheck GET "/api/rooms/$id" 200 -Token ''
@@ -178,7 +200,8 @@ server {
     $bad=$override.Clone()
     $bad.amount=0.001
     $null=Invoke-CatalogueCheck PUT $calendarPath 400 $bad
-    $changed=Invoke-CatalogueCheck PUT $calendarPath 200 $override
+    $null=Invoke-CatalogueCheck PUT $calendarPath 404 $override $second
+    $changed=Invoke-CatalogueCheck PUT $calendarPath 200 $override $first
     $null=Invoke-CatalogueCheck PUT $calendarPath 409 $override
     $quoteRequest=@{roomId=$id;checkIn=$startDay.ToString('yyyy-MM-dd');checkOut=$startDay.AddDays(3).ToString('yyyy-MM-dd')}
     $quote=Invoke-CatalogueCheck POST /api/pricing/calculate 200 $quoteRequest -Token ''
@@ -221,6 +244,49 @@ server {
     }
     $null=Invoke-CatalogueCheck POST "/api/rooms/$id/release" 200 $reservation -Inventory
     if (Invoke-CatalogueCheck GET "$unitPath/calendar" 200) { throw 'Calendar was not cleared' }
+    $other=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 @{
+        property=@{name='Cedar Court';city='York';country='UK';address='7 Orchard Lane';property_type='hotel'}
+        room=@{room_number='C1';room_type='Garden';floor=0;capacity=2;size=24;accommodation_type='room';bed_type='Double'}}
+    $otherAccess="/api/rooms/catalogue/properties/$($other.hotel_id)/managers"
+    $null=Invoke-CatalogueCheck PUT "$otherAccess/$leo" 204
+    $extra=@{hotel_id=$other.hotel_id;room=@{room_number='C2';room_type='Loft';floor=1;capacity=2;size=27;accommodation_type='room';bed_type='King'}}
+    $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 404 $extra $first
+    $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
+    $viewA=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $first
+    $viewB=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $second
+    if ($viewA.hotels.Count -ne 1 -or $viewA.hotels[0].id -ne $room.hotel_id -or $viewA.rooms.Count -ne 1 -or $viewA.rooms[0].id -ne $id -or
+        $viewB.hotels.Count -ne 1 -or $viewB.hotels[0].id -ne $other.hotel_id -or $viewB.rooms.Count -ne 2 -or
+        ($viewB.rooms | Where-Object hotel_id -ne $other.hotel_id)) { throw 'Unassigned inventory in manager view' }
+    $rate.roomId=$other.id
+    $null=Invoke-CatalogueCheck POST /api/pricing/room-price 404 $rate $first
+    $newRate=Invoke-CatalogueCheck POST /api/pricing/room-price 201 $rate $second
+    $ratePath="/api/pricing/room-price/$($newRate.id)"
+    $update=@{basePrice=149.50;validFrom=$rate.validFrom;isActive=$true;roomId=$id}
+    $null=Invoke-CatalogueCheck PUT $ratePath 404 $update $first
+    $null=Invoke-CatalogueCheck PUT $ratePath 200 $update $second
+    $update.isActive=$false
+    $null=Invoke-CatalogueCheck PUT $ratePath 403 $update $second
+    $null=Invoke-CatalogueCheck DELETE $ratePath 403 -Token $second
+    $null=Invoke-CatalogueCheck GET /api/pricingrules/active 403 -Token $second
+    $null=Invoke-CatalogueCheck POST "/api/rooms/$($other.id)/publish" 404 -Token $first
+    $null=Invoke-CatalogueCheck POST "/api/rooms/$($other.id)/publish" 204 -Token $second
+    $null=Invoke-CatalogueCheck GET "$unitPath/calendar" 404 -Token $second
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 404 $dates $second
+    $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 204 $dates $first
+    $closed=Invoke-CatalogueCheck GET "$unitPath/calendar" 200 -Token $first
+    $null=Invoke-CatalogueCheck DELETE "$unitPath/blocks/$($closed.block_id)" 404 -Token $second
+    $null=Invoke-CatalogueCheck DELETE "$unitPath/blocks/$($closed.block_id)" 204 -Token $first
+    $null=Invoke-CatalogueCheck DELETE "$access/$ava" 204
+    $empty=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $first
+    if ($empty.hotels.Count -or $empty.rooms.Count) { throw 'Access retained after revocation' }
+    $null=Invoke-CatalogueCheck GET "$unitPath/calendar" 404 -Token $first
+    $null=Invoke-CatalogueCheck PUT $calendarPath 404 $override $first
+    $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
+    Invoke-CatalogueSql auth_test "UPDATE users SET role='guest' WHERE user_id='$ava'"
+    $null=Invoke-CatalogueCheck GET /api/rooms/catalogue 403 -Token $first
+    $null=Invoke-CatalogueCheck PUT $calendarPath 403 $override $first
+    Invoke-CatalogueSql auth_test "UPDATE users SET role='manager' WHERE user_id='$ava'"
+    Write-Host 'PASS manager isolation, room and price ownership, assignment and role revocation'
     if ($CheckBooking) {
         $owner=Invoke-CatalogueSql auth_test "SELECT user_id FROM users WHERE email='guest@example.invalid'"
         $bookingId=[guid]::NewGuid()
@@ -261,6 +327,7 @@ server {
     }
     if ($Preview) {
         $marker=New-TemporaryFile
+        Write-Host "Managers $base/ava and $base/leo"
         Write-Host "Test catalogue $base/start . Stop by removing $marker"
         $deadline=[datetime]::UtcNow.AddMinutes(15)
         while ((Test-Path -LiteralPath $marker.FullName) -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 1 }

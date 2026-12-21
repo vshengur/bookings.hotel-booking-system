@@ -21,9 +21,16 @@ if ($result.StatusCode -ne 400 -or ($result.Content | ConvertFrom-Json).error -n
 Write-Host 'PASS Google login URL, client ID, callback, state cookie and mismatched state rejection.'
 
 if ($CheckCatalogue) {
+    foreach ($suffix in 'managers','validate-catalogue') {
+        $response=Invoke-WebRequest @request -Uri "$base/api/auth/$suffix"
+        if ($response.StatusCode -ne 401) { throw "GET /api/auth/$suffix expected 401." }
+        Write-Host "PASS anonymous GET /api/auth/$suffix returned 401."
+    }
     # Pace the additional checks within the local gateway's 10 requests/s budget.
     Start-Sleep -Seconds 1
     foreach ($route in 'GET /api/rooms/catalogue','POST /api/rooms/catalogue','POST /api/rooms/0/publish',
+        'GET /api/rooms/catalogue/properties/0/managers','PUT /api/rooms/catalogue/properties/0/managers/0',
+        'DELETE /api/rooms/catalogue/properties/0/managers/0',
         'PUT /api/rooms/catalogue/properties/0','PUT /api/rooms/catalogue/units/0',
         'GET /api/rooms/catalogue/units/0/calendar','POST /api/rooms/catalogue/units/0/blocks',
         'DELETE /api/rooms/catalogue/units/0/blocks/0',

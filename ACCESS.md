@@ -7,7 +7,9 @@
 | GET /, /healthz, OPTIONS API | Публичные ответы gateway и CORS |
 | GET /api/auth/login, /api/auth/callback | Публичные, callback требует cookie state и код Google |
 | GET /api/auth/validate-token, /api/auth/validate-admin | Валидный Bearer, для второго только admin |
-| DELETE /api/auth/me | Только гость с ролью `guest` или пустой ролью Google. Подтверждение в JSON, владелец из сессии. Администратору 403. При 202 сессия отозвана и обработка продолжится в фоне, при 204 удаление завершено. [Правила](services/guest-service/README.md#удаление-аккаунта) |
+| GET /api/auth/validate-catalogue | admin или manager. Auth возвращает проверенные sub и role |
+| GET /api/auth/managers, /api/auth/managers/{sub} | Только admin. Список активных управляющих или проверка конкретного назначения по UUID (204 либо 404) |
+| DELETE /api/auth/me | Только гость с ролью `guest` или пустой ролью Google. Подтверждение в JSON, владелец из сессии. Для admin и manager ответ 403. При 202 сессия отозвана и обработка продолжится в фоне, при 204 удаление завершено. [Правила](services/guest-service/README.md#удаление-аккаунта) |
 | GET /internal/guests/me/closure | Только внутри сети в Booking. Проверяет маркер закрытия для sub, не запускает удаление |
 | DELETE /internal/guests/me | Только внутри сети в Booking, Notification и Guest. Каждый сервис проверяет Bearer и заголовок подтверждения. Фоновый JWT ограничен операцией, заданием и фазой. Заголовок сам по себе не удостоверяет вызывающий сервис |
 | GET /api/auth/health | Публичный в PoC, перед публикацией закрыть |
@@ -20,19 +22,23 @@
 | guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key для Booking, Payment и Notification. Gateway не публикует этот порт, /health и /metrics Guest Service |
 | GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |
 | GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
-| GET /api/rooms/catalogue | Только admin. Объекты, опубликованные варианты и черновики |
-| POST /api/rooms/catalogue | Только admin. Новый объект с первым вариантом или добавление варианта в существующий объект |
-| PUT /api/rooms/catalogue/properties/:id | Только admin. Данные и галерея объекта. При действующих резервах и бронях защищены тип и адрес |
-| PUT /api/rooms/catalogue/units/:id | Только admin. Данные и галерея варианта. При действующих резервах и бронях доступны только описание и фотографии |
-| GET /api/rooms/catalogue/units/:id/calendar | Только admin. Текущие и будущие периоды занятости без идентификаторов гостей и броней |
-| POST /api/rooms/catalogue/units/:id/blocks | Только admin. Закрыть свободные ночи для новых бронирований. При пересечении возвращается 409 |
-| DELETE /api/rooms/catalogue/units/:id/blocks/:block | Только admin. Открыть весь период одной ручной блокировки. Для резерва, брони или другого номера возвращается 404 |
-| POST /api/rooms/{id}/publish | Только admin. Room проверяет активный тариф в Pricing |
+| GET /api/rooms/catalogue | admin видит весь каталог, manager видит только назначенные объекты, их номера и черновики |
+| GET /api/rooms/catalogue/properties/:id/managers | Только admin. Список назначенных UUID |
+| PUT, DELETE /api/rooms/catalogue/properties/:id/managers/:sub | Только admin. Назначить действующего manager или снять назначение. Повторный запрос безопасен |
+| GET /internal/units/:id/rate-access | Внутренний маршрут Room для Pricing. Проверяет Bearer и доступ к номеру. Через Gateway не публикуется |
+| POST /api/rooms/catalogue | Новый объект создаёт только admin. Добавить номер может также назначенный manager |
+| PUT /api/rooms/catalogue/properties/:id | admin или назначенный manager. Данные и галерея объекта. При действующих резервах и бронях защищены тип и адрес |
+| PUT /api/rooms/catalogue/units/:id | admin или назначенный manager. Данные и галерея варианта. При действующих резервах и бронях доступны только описание и фотографии |
+| GET /api/rooms/catalogue/units/:id/calendar | admin или назначенный manager. Текущие и будущие периоды занятости без идентификаторов гостей и броней |
+| POST /api/rooms/catalogue/units/:id/blocks | admin или назначенный manager. Закрыть свободные ночи для новых бронирований. При пересечении возвращается 409 |
+| DELETE /api/rooms/catalogue/units/:id/blocks/:block | admin или назначенный manager. Открыть весь период одной ручной блокировки. Для резерва, брони или другого номера возвращается 404 |
+| POST /api/rooms/{id}/publish | admin или назначенный manager. Room проверяет активный тариф в Pricing |
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
 | GET /api/pricing/active, /api/pricing/room/{roomId} и POST /api/pricing/calculate | Публичные |
-| POST /api/pricing/room-price и PUT, DELETE /api/pricing/room-price/{id} | admin |
-| PUT /api/pricing/room-price/{id}/calendar | Только admin. Pricing проверяет роль и версию тарифа. Периоды и расчёт по ночам доступны публично через существующие GET и POST /api/pricing/calculate |
+| POST /api/pricing/room-price и PUT /api/pricing/room-price/{id} | admin или назначенный manager. Изменение номера в запросе не меняет владельца тарифа |
+| DELETE /api/pricing/room-price/{id} и деактивация через PUT | Только admin |
+| PUT /api/pricing/room-price/{id}/calendar | admin или назначенный manager. Pricing проверяет роль и версию тарифа. Периоды и расчёт по ночам доступны публично через существующие GET и POST /api/pricing/calculate |
 | GET /api/pricingrules/{id}, /active, /type/{ruleType}, POST /api/pricingrules, PUT, DELETE /api/pricingrules/{id} | admin |
 | POST /api/booking, GET /api/bookings?guestId=… | guestId совпадает с sub или admin |
 | GET /api/bookings/history?guestId=…&page=1&pageSize=20 | Владелец или admin. Сводка, расходы и страница броней только указанного гостя |
@@ -51,7 +57,7 @@
 | POST /payment/webhook | Без JWT, требуется X-Signature и проверка события в payment. Для неизвестного или ещё не готового intent возвращается 503 для повтора. Идентичный повтор принимается, конфликт результата возвращает 409 |
 | /_auth | Внутренний подзапрос Nginx |
 
-В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile. Раздел /manage доступен только admin. Room и Pricing проверяют роль через auth-service независимо от видимости кнопок.
+В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile. Раздел /manage доступен admin и manager. Room и Pricing проверяют роль через Auth. Для изменения цены управляющим Pricing сверяет номер через Room, используя исходный Bearer. Отсутствие роли даёт 403 на защищённых маршрутах Room и Pricing, чужой объект для управляющего возвращает 404. Права на объект не дают доступа к чужим профилям, бронированиям и платежам.
 
 С релиза 26 за историю, настройки и хаб отвечает notification-service. Gateway и сервис проверяют JWT через auth-service. Маршрутов к Mailpit и базе уведомлений на Gateway нет. В старых версиях с чартом 0.2.0 доступны только прежние адреса истории и хаба через bookings-service.
 

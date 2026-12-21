@@ -7,8 +7,8 @@ spec:
   project: default
   source:
     # Run deploy/scripts/stage-local-chart.ps1 before creating this Application.
-    repoURL: http://booking-chart-0-8-0.argocd.svc.cluster.local
-    targetRevision: "0.8.0"
+    repoURL: http://booking-chart-0-9-0.argocd.svc.cluster.local
+    targetRevision: "0.9.0"
     chart: hotel-booking-local
     helm:
       releaseName: hotel-booking
@@ -18,17 +18,8 @@ spec:
         - name: imageTags.payment-service
           value: export-1220-12
           forceString: true
-        - name: imageTags.auth-service
-          value: resume-1220-16
-          forceString: true
         - name: imageTags.notification-service
           value: retention-1220-17
-          forceString: true
-        - name: imageTags.room-service
-          value: calendar-1221-04
-          forceString: true
-        - name: imageTags.pricing-service
-          value: rates-1221-05
           forceString: true
         - name: imageTags.bookings-service
           value: rates-1221-05
@@ -36,8 +27,17 @@ spec:
         - name: imageTags.guest-service
           value: rates-1221-05
           forceString: true
+        - name: imageTags.auth-service
+          value: manager-1221-07
+          forceString: true
+        - name: imageTags.room-service
+          value: manager-1221-07
+          forceString: true
+        - name: imageTags.pricing-service
+          value: manager-1221-07
+          forceString: true
         - name: imageTags.booking-frontend
-          value: checkout-1221-06
+          value: manager-1221-07
           forceString: true
   destination:
     server: https://kubernetes.default.svc

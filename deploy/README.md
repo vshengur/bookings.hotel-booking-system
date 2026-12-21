@@ -68,13 +68,26 @@ $app.status.history | Select-Object id, revision, @{Name='tags'; Expression={$_.
 
 The default tag includes a UTC timestamp. Chart 0.2.0 supports `imageTags.<service>`. With `-Services`, only selected images receive a new tag. A full release sets `imageTag` for all applications and clears overrides. Keep previous tags for rollback. Retry partial builds with a fresh tag.
 
+### Property managers
+
+Chart 0.9.0 ships the Room migration for property assignments. New volumes apply it at initialization. For an existing 0.8.0 installation, preserve the database volumes and apply the additive migration once before deploying Room. The migration creates an empty assignment table and index. No accounts or roles change.
+
+```powershell
+./deploy/scripts/stage-local-chart.ps1
+./deploy/scripts/release-local.ps1 -ChartRevision 0.9.0
+Get-Content -Raw services/room-service/migrations/013_property_managers.sql |
+  kubectl --context hotel-booking -n hotel-booking-local exec -i deploy/room-db -- psql -X -1 -v ON_ERROR_STOP=1 -U postgres -d room_service_db
+```
+
+Deploy Auth, Room, Pricing and the frontend in that order. Keep Auth compatible with both services during rollbacks. Existing Compose volumes also need the same SQL migration in `room_service_db`. See [manager access](../POC_RUNBOOK.md#управляющие-объектами).
+
 ### Notification retention
 
-Chart 0.8.0 adds `notificationRetentionDays`. The default is 0 (disabled). Stage the chart with `./deploy/scripts/stage-local-chart.ps1`, select it with `./deploy/scripts/release-local.ps1 -ChartRevision 0.8.0` and deploy the compatible notification-service before enabling the policy. [Preview eligible rows and configure retention](../DATA_RETENTION.md). Switching the setting off does not recover deleted notices.
+Chart 0.8.0 adds `notificationRetentionDays`. The default is 0 (disabled). Stage the chart with `./deploy/scripts/stage-local-chart.ps1`, select it with `./deploy/scripts/release-local.ps1 -ChartRevision 0.9.0` and deploy the compatible notification-service before enabling the policy. [Preview eligible rows and configure retention](../DATA_RETENTION.md). Switching the setting off does not recover deleted notices.
 
 ### Booking hold duration
 
-Chart 0.7.0 and later accept `bookingHoldMinutes` from 1 to 1440. When upgrading from 0.6.0, stage the chart, select it with `-ChartRevision 0.8.0`, then deploy the compatible room-service before bookings-service. The booking migration preserves 15 minutes for older rows. Change the duration after both services are ready.
+Chart 0.7.0 and later accept `bookingHoldMinutes` from 1 to 1440. When upgrading from 0.6.0, stage the chart, select it with `-ChartRevision 0.9.0`, then deploy the compatible room-service before bookings-service. The booking migration preserves 15 minutes for older rows. Change the duration after both services are ready.
 
 ```powershell
 ./deploy/scripts/release-local.ps1 -HoldMinutes 2
@@ -153,7 +166,7 @@ For an upgrade from 0.3.0, build the guest image with a new tag. The staging scr
 
 Stage the chart with `./deploy/scripts/stage-local-chart.ps1`. The script checks the archive, creates an immutable ConfigMap, a ClusterIP server and a credential-free Argo CD repository declaration. It accepts identical input on a repeat run. Changed files require a new version and a corresponding update to the allowed source in the release script. Use `-CheckOnly` to verify the package without cluster access. Keep the repository available for reconciliation and rollback.
 
-For the first upgrade from 0.3.0, after staging guest-service, build booking-frontend and notification-service with a shared new tag and run `./deploy/scripts/release-local.ps1 -ChartRevision 0.8.0 -GuestTag $tag -ProfileTag $profileTag`.
+For the first upgrade from 0.3.0, after staging guest-service, build booking-frontend and notification-service with a shared new tag and run `./deploy/scripts/release-local.ps1 -ChartRevision 0.9.0 -GuestTag $tag -ProfileTag $profileTag`.
 
 For an existing 0.4.0 installation, stop test traffic, verify recovery of the database backup and use fresh image tags. The migration verifies each row and the final count in one transaction. See [guest storage and recovery](../services/guest-service/README.md) for the separate offline downgrade procedure and its limitations.
 
@@ -161,7 +174,7 @@ For an existing 0.4.0 installation, stop test traffic, verify recovery of the da
 ./deploy/scripts/create-guest-secret.ps1
 ./deploy/scripts/build-images.ps1 -Services guest-service -Tag $tag
 ./deploy/scripts/stage-local-chart.ps1
-./deploy/scripts/release-local.ps1 -ChartRevision 0.8.0 -GuestTag $tag
+./deploy/scripts/release-local.ps1 -ChartRevision 0.9.0 -GuestTag $tag
 ./deploy/scripts/release-local.ps1 -Services booking-frontend
 ```
 
@@ -169,7 +182,7 @@ To upgrade 0.5.0, stage the new chart and sync it with existing images before de
 
 ```powershell
 ./deploy/scripts/stage-local-chart.ps1
-./deploy/scripts/release-local.ps1 -ChartRevision 0.8.0
+./deploy/scripts/release-local.ps1 -ChartRevision 0.9.0
 ./deploy/scripts/release-local.ps1 -Services bookings-service,payment-service,notification-service,booking-frontend
 ```
 
