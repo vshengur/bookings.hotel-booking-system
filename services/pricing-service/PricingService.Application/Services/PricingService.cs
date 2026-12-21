@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PricingService.Application.DTOs;
 using PricingService.Domain.Entities;
@@ -33,9 +34,9 @@ public class PricingService : IPricingService
 
         if (request.RoomId <= 0) throw new ArgumentException("Room ID must be positive");
         var nights = (request.CheckOut.Date - request.CheckIn.Date).Days;
-        if (nights <= 0)
+        if (nights is <= 0 or > 3660)
         {
-            throw new ArgumentException("Check-out date must be after check-in date");
+            throw new ArgumentException("Select between 1 and 3660 nights");
         }
 
         // Get base price
@@ -52,6 +53,28 @@ public class PricingService : IPricingService
             throw new PricingConflictException($"Room price is not active for RoomId: {request.RoomId}");
         }
 
+
+        // Published amounts are final. Strategy simulations must never change checkout prices.
+        if (!request.SimulateStrategies)
+        {
+            var start = DateOnly.FromDateTime(request.CheckIn);
+            var amounts = Enumerable.Repeat(roomPrice.BasePrice, nights).ToArray();
+            var periods = ReadPeriods(roomPrice);
+            foreach (var period in periods)
+            {
+                var from = Math.Max(0, period.Start.DayNumber - start.DayNumber);
+                var until = Math.Min(nights, period.End.DayNumber - start.DayNumber);
+                if (until > from) Array.Fill(amounts, period.Amount, from, until - from);
+            }
+            var sum = amounts.Sum();
+            return new PriceCalculationResponse
+            {
+                RoomId = roomPrice.RoomId, RoomType = roomPrice.RoomType, Currency = roomPrice.Currency,
+                CheckIn = request.CheckIn, CheckOut = request.CheckOut, Nights = nights,
+                BasePrice = roomPrice.BasePrice, NightlyAmounts = amounts, TotalPrice = sum,
+                FinalPrice = sum / nights, CalculatedAt = DateTime.UtcNow
+            };
+        }
 
         // Create pricing context
         var context = new PricingContext
@@ -168,6 +191,7 @@ public class PricingService : IPricingService
             return null;
         }
 
+        roomPrice.Revision++;
         roomPrice.BasePrice = request.BasePrice;
         roomPrice.ValidFrom = request.ValidFrom;
         roomPrice.ValidTo = request.ValidTo;
@@ -184,11 +208,58 @@ public class PricingService : IPricingService
 
     private static void ValidateRate(decimal amount, DateTime from, DateTime? to)
     {
-        if (amount is <= 0 or > 99999999.99m || decimal.Round(amount, 2) != amount)
-            throw new ArgumentException("Nightly rate must be positive with at most two decimal places.");
+        ValidateAmount(amount);
         if (from == default || from.Kind != DateTimeKind.Utc ||
             (to.HasValue && (to.Value.Kind != DateTimeKind.Utc || to.Value <= from)))
             throw new ArgumentException("Provide a valid UTC rate period.");
+    }
+
+    private static void ValidateAmount(decimal amount)
+    {
+        if (amount is <= 0 or > 99999999.99m || decimal.Round(amount, 2) != amount)
+            throw new ArgumentException("Nightly rate must be positive with at most two decimal places.");
+    }
+
+    private static RatePeriod[] ReadPeriods(RoomPrice price) =>
+        price.CalendarJson is null ? [] : JsonSerializer.Deserialize<RatePeriod[]>(price.CalendarJson)!;
+
+    public async Task<RoomPriceDto> ChangeCalendarAsync(long id, CalendarChange change, CancellationToken cancellationToken = default)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (change.Start < today || change.End <= change.Start)
+            throw new ArgumentException("Choose a current or future range of nights.");
+        if (change.Amount is decimal amount) ValidateAmount(amount);
+
+        var price = await _unitOfWork.RoomPrices.GetByIdAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Room price not found.");
+        if (!price.IsActive || price.Revision != change.Revision)
+            throw new PricingConflictException("Rate changed. Refresh the calendar.");
+
+        // A range assignment replaces only the selected nights. Keep both outer fragments.
+        var ranges = new List<RatePeriod>();
+        foreach (var p in ReadPeriods(price).Where(p => p.End > today))
+        {
+            if (p.End <= change.Start || p.Start >= change.End) ranges.Add(p);
+            else
+            {
+                if (p.Start < change.Start) ranges.Add(p with { End = change.Start });
+                if (p.End > change.End) ranges.Add(p with { Start = change.End });
+            }
+        }
+        if (change.Amount is decimal custom) ranges.Add(new(change.Start, change.End, custom));
+
+        var merged = new List<RatePeriod>();
+        foreach (var p in ranges.OrderBy(p => p.Start))
+        {
+            if (merged.Count > 0 && merged[^1].End == p.Start && merged[^1].Amount == p.Amount)
+                merged[^1] = merged[^1] with { End = p.End };
+            else merged.Add(p);
+        }
+        price.CalendarJson = JsonSerializer.Serialize(merged);
+        price.Revision++;
+        price.UpdatedAt = DateTime.UtcNow;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return MapToDto(price);
     }
 
     public async Task<bool> DeleteRoomPriceAsync(long id, CancellationToken cancellationToken = default)
@@ -212,6 +283,8 @@ public class PricingService : IPricingService
         return new RoomPriceDto
         {
             Id = entity.Id,
+            Revision = entity.Revision,
+            Periods = ReadPeriods(entity),
             RoomId = entity.RoomId,
             RoomType = entity.RoomType,
             BasePrice = entity.BasePrice,

@@ -24,6 +24,7 @@ message CalculatePriceRequest {
   string check_out = 4; // ISO 8601 format
   optional int32 occupancy = 5;
   optional string promo_code = 6;
+  bool simulate_strategies = 7;
 }
 
 // Response message for price calculation
@@ -39,6 +40,7 @@ message CalculatePriceResponse {
   string check_out = 9;
   repeated AppliedRule applied_rules = 10;
   string calculated_at = 11;
+  repeated int64 nightly_amounts_minor = 12;
 }
 
 // Applied pricing rule

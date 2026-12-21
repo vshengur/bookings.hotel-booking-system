@@ -49,6 +49,11 @@ public class ExceptionHandlingMiddleware
                 "Resource not found",
                 ex.Message);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            await WriteProblemDetailsAsync(context, StatusCodes.Status409Conflict, "Pricing conflict",
+                "Rate changed. Refresh the calendar.");
+        }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
             { SqlState: "23505", ConstraintName: "ux_room_prices_active" })
         {

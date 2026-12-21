@@ -29,7 +29,8 @@ public class PricingGrpcService : PricingGrpc.PricingGrpcBase
                 RoomType = request.RoomType,
                 CheckIn = DateTime.Parse(request.CheckIn),
                 CheckOut = DateTime.Parse(request.CheckOut),
-                Occupancy = request.Occupancy,
+                SimulateStrategies = request.SimulateStrategies,
+                Occupancy = request.HasOccupancy ? request.Occupancy : null,
                 PromoCode = request.PromoCode
             };
 
@@ -42,6 +43,7 @@ public class PricingGrpcService : PricingGrpc.PricingGrpcBase
                 BasePrice = (double)result.BasePrice,
                 FinalPrice = (double)result.FinalPrice,
                 TotalPrice = (double)result.TotalPrice,
+                NightlyAmountsMinor = { (result.NightlyAmounts ?? []).Select(amount => (long)(amount * 100)) },
                 Currency = result.Currency,
                 Nights = result.Nights,
                 CheckIn = result.CheckIn.ToString("O"),

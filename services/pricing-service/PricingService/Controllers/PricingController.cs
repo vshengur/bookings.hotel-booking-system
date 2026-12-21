@@ -86,6 +86,10 @@ public class PricingController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPut("room-price/{id:long}/calendar")]
+    public async Task<ActionResult<RoomPriceDto>> ChangeCalendar(long id, [FromBody] CalendarChange change, CancellationToken ct)
+        => Ok(await _pricingService.ChangeCalendarAsync(id, change, ct));
+
     /// <summary>
     /// Delete a room price
     /// </summary>

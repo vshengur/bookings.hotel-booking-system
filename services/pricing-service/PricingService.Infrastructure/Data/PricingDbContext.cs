@@ -28,6 +28,8 @@ public class PricingDbContext : DbContext
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.RoomId).HasColumnName("room_id").IsRequired();
             entity.Property(e => e.RoomType).HasColumnName("room_type").HasMaxLength(50).IsRequired();
+            entity.Property(e => e.CalendarJson).HasColumnName("calendar").HasColumnType("jsonb");
+            entity.Property(e => e.Revision).HasColumnName("revision").IsConcurrencyToken();
             entity.Property(e => e.BasePrice).HasColumnName("base_price").HasPrecision(10, 2).IsRequired();
             entity.Property(e => e.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
             entity.Property(e => e.ValidFrom).HasColumnName("valid_from").IsRequired();

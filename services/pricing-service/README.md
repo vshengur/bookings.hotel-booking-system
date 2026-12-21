@@ -52,6 +52,8 @@ pricing-service/
 
 ### Pricing Strategies
 
+Strategies run only with `simulateStrategies: true` (gRPC `simulate_strategies`). Simulation results are estimates and cannot be used as a booking quote.
+
 1. **Base Strategy**: Returns base price without modifications
 2. **Seasonal Strategy**: Adjusts prices based on season
    - Peak (Jun-Aug): 1.5x
@@ -83,11 +85,29 @@ Content-Type: application/json
   "roomId": 1,
   "roomType": "Deluxe",
   "checkIn": "2026-07-15T14:00:00Z",
-  "checkOut": "2026-07-20T11:00:00Z",
-  "occupancy": 75,
-  "promoCode": "SUMMER2026"
+  "checkOut": "2026-07-20T11:00:00Z"
 }
 ```
+
+The default calculation returns the published rates for 1–3660 nights, excluding checkout. Use `nightlyAmounts` in stay order and `totalPrice` for the exact sum. `finalPrice` represents the average night and may have repeating decimals. gRPC returns individual amounts in minor units via `nightly_amounts_minor`. Clients that previously used automatic strategy adjustments must explicitly enable simulation.
+
+**Set or restore a nightly rate (admin)**
+
+Read the price ID and current `revision` from the room price or active list. Use the price ID in the path, and supply the exact revision from that response.
+
+```http
+PUT /api/pricing/room-price/42/calendar
+Content-Type: application/json
+
+{
+  "start": "2027-07-15",
+  "end": "2027-07-18",
+  "amount": 150.01,
+  "revision": 3
+}
+```
+
+The range starts today (UTC) or later and excludes the end date. A price replaces only those nights. Send `"amount": null` to remove overrides within the range. Success returns the updated price, `periods` and `revision`. On 409, reload the price and review the latest periods before retrying.
 
 **Get Room Price**
 ```http

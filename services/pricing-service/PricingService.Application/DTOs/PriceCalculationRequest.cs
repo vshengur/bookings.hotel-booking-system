@@ -5,6 +5,7 @@ namespace PricingService.Application.DTOs;
 /// </summary>
 public class PriceCalculationRequest
 {
+    public bool SimulateStrategies { get; set; }
     public long RoomId { get; set; }
     public string RoomType { get; set; } = string.Empty;
     public DateTime CheckIn { get; set; }

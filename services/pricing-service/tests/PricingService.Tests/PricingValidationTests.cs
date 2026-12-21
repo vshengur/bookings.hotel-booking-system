@@ -10,6 +10,34 @@ namespace PricingService.Tests;
 
 public class PricingValidationTests
 {
+    [Test]
+    public async Task CalendarSplitsMergesAndRestoresNightsWithoutRoundingTheTotal()
+    {
+        var room = new RoomPrice { Id = 6, RoomId = 42, BasePrice = 90.50m };
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(x => x.RoomPrices.GetByIdAsync(6, It.IsAny<CancellationToken>())).ReturnsAsync(room);
+        uow.Setup(x => x.RoomPrices.GetByRoomIdAsync(42, It.IsAny<CancellationToken>())).ReturnsAsync(room);
+        var service = new Application.Services.PricingService(uow.Object, [], NullLogger<Application.Services.PricingService>.Instance);
+        var first = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10));
+        Task<RoomPriceDto> Change(int start, int end, decimal? amount, long revision) =>
+            service.ChangeCalendarAsync(6, new CalendarChange {
+                Start = first.AddDays(start), End = first.AddDays(end), Amount = amount, Revision = revision
+            });
+        Assert.ThrowsAsync<ArgumentException>(() => Change(1, 1, 20m, 0));
+        Assert.ThrowsAsync<ArgumentException>(() => Change(0, 1, 1.001m, 0));
+        await Change(0, 3, 100.01m, 0);
+        Assert.ThrowsAsync<PricingConflictException>(() => Change(1, 2, 20m, 0));
+        Assert.That((await Change(1, 2, 120m, 1)).Periods, Has.Count.EqualTo(3));
+        Assert.That((await Change(1, 2, 100.01m, 2)).Periods, Has.Count.EqualTo(1));
+        Assert.That((await Change(1, 2, null, 3)).Periods, Has.Count.EqualTo(2));
+        var price = await service.CalculatePriceAsync(new() {
+            RoomId = 42, CheckIn = first.ToDateTime(TimeOnly.MinValue), CheckOut = first.AddDays(3).ToDateTime(TimeOnly.MinValue)
+        });
+        Assert.That(price.NightlyAmounts, Is.EqualTo(new[] {100.01m, 90.50m, 100.01m}));
+        Assert.That(price.TotalPrice, Is.EqualTo(290.52m));
+        Assert.That((await Change(0, 3, null, 4)).Periods, Is.Empty);
+    }
+
     [TestCase("0")]
     [TestCase("-1")]
     [TestCase("0.001")]

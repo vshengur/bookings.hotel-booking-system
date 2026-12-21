@@ -12,5 +12,6 @@ public interface IPricingService
     Task<IEnumerable<RoomPriceDto>> GetAllActivePricesAsync(CancellationToken cancellationToken = default);
     Task<RoomPriceDto> CreateRoomPriceAsync(CreateRoomPriceRequest request, CancellationToken cancellationToken = default);
     Task<RoomPriceDto?> UpdateRoomPriceAsync(long id, UpdateRoomPriceRequest request, CancellationToken cancellationToken = default);
+    Task<RoomPriceDto> ChangeCalendarAsync(long id, CalendarChange change, CancellationToken cancellationToken = default);
     Task<bool> DeleteRoomPriceAsync(long id, CancellationToken cancellationToken = default);
 }

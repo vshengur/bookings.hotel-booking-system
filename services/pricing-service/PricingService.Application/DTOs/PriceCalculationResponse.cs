@@ -9,6 +9,7 @@ public class PriceCalculationResponse
     public string RoomType { get; set; } = string.Empty;
     public decimal BasePrice { get; set; }
     public decimal FinalPrice { get; set; }
+    public decimal[]? NightlyAmounts { get; init; }
     public decimal TotalPrice { get; set; }
     public string Currency { get; set; } = "EUR";
     public int Nights { get; set; }

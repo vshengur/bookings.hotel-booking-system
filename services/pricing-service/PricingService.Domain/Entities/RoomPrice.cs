@@ -14,5 +14,7 @@ public class RoomPrice
     public DateTime? ValidTo { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
+    public long Revision { get; set; }
+    public string? CalendarJson { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
