@@ -25,6 +25,8 @@ if ($CheckCatalogue) {
     Start-Sleep -Seconds 1
     foreach ($route in 'GET /api/rooms/catalogue','POST /api/rooms/catalogue','POST /api/rooms/0/publish',
         'PUT /api/rooms/catalogue/properties/0','PUT /api/rooms/catalogue/units/0',
+        'GET /api/rooms/catalogue/units/0/calendar','POST /api/rooms/catalogue/units/0/blocks',
+        'DELETE /api/rooms/catalogue/units/0/blocks/0',
         'POST /api/pricing/room-price','PUT /api/pricing/room-price/0') {
         $method, $path = $route.Split(' ')
         $response = Invoke-WebRequest @request -Uri "$base$path" -Method $method

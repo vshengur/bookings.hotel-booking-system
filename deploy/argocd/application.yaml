@@ -34,10 +34,10 @@ spec:
           value: catalogue-1221-02
           forceString: true
         - name: imageTags.room-service
-          value: editor-1221-03
+          value: calendar-1221-04
           forceString: true
         - name: imageTags.booking-frontend
-          value: editor-1221-03
+          value: calendar-1221-04
           forceString: true
   destination:
     server: https://kubernetes.default.svc

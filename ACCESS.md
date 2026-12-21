@@ -24,6 +24,9 @@
 | POST /api/rooms/catalogue | Только admin. Новый объект с первым вариантом или добавление варианта в существующий объект |
 | PUT /api/rooms/catalogue/properties/:id | Только admin. Данные и галерея объекта. При действующих резервах и бронях защищены тип и адрес |
 | PUT /api/rooms/catalogue/units/:id | Только admin. Данные и галерея варианта. При действующих резервах и бронях доступны только описание и фотографии |
+| GET /api/rooms/catalogue/units/:id/calendar | Только admin. Текущие и будущие периоды занятости без идентификаторов гостей и броней |
+| POST /api/rooms/catalogue/units/:id/blocks | Только admin. Закрыть свободные ночи для новых бронирований. При пересечении возвращается 409 |
+| DELETE /api/rooms/catalogue/units/:id/blocks/:block | Только admin. Открыть весь период одной ручной блокировки. Для резерва, брони или другого номера возвращается 404 |
 | POST /api/rooms/{id}/publish | Только admin. Room проверяет активный тариф в Pricing |
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
