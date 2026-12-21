@@ -32,6 +32,7 @@
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
 | GET /api/pricing/active, /api/pricing/room/{roomId} и POST /api/pricing/calculate | Публичные |
 | POST /api/pricing/room-price и PUT, DELETE /api/pricing/room-price/{id} | admin |
+| PUT /api/pricing/room-price/{id}/calendar | Только admin. Pricing проверяет роль и версию тарифа. Периоды и расчёт по ночам доступны публично через существующие GET и POST /api/pricing/calculate |
 | GET /api/pricingrules/{id}, /active, /type/{ruleType}, POST /api/pricingrules, PUT, DELETE /api/pricingrules/{id} | admin |
 | POST /api/booking, GET /api/bookings?guestId=… | guestId совпадает с sub или admin |
 | GET /api/bookings/history?guestId=…&page=1&pageSize=20 | Владелец или admin. Сводка, расходы и страница броней только указанного гостя |

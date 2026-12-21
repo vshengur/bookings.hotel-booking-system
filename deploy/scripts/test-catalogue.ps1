@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 param([Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
     [ValidatePattern('^[\w.-]+$')][string]$RoomTag = $Tag,
-    [ValidatePattern('^[\w.-]+$')][string]$AuthTag = $Tag, [switch]$Preview)
+    [ValidatePattern('^[\w.-]+$')][string]$AuthTag = $Tag, [switch]$Preview, [switch]$CheckBooking)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $network = 'catalogue-' + [guid]::NewGuid().ToString('N')
@@ -62,6 +62,24 @@ try {
     Wait-Catalogue auth { docker exec $pg wget -qO- http://auth-service:8080/health *> $null; return $true }
     $admin=New-CatalogueSession admin
     $guest=New-CatalogueSession guest
+    $bookingProxy=''
+    if ($CheckBooking) {
+        Invoke-CatalogueSql postgres 'CREATE DATABASE payment'
+        $null=Start-CatalogueFixture mongodb @('mongo:6','--networkMessageCompressors','snappy,zlib')
+        $broker=Start-CatalogueFixture rabbitmq @('--hostname','catalogue-broker',
+            '--health-cmd','rabbitmq-diagnostics -q check_running','--health-interval','5s',
+            '-e','RABBITMQ_DEFAULT_USER=booking','-e',"RABBITMQ_DEFAULT_PASS=$pw",'rabbitmq:4.1-management')
+        Wait-Catalogue broker { (docker inspect --format '{{.State.Health.Status}}' $broker) -eq 'healthy' }
+        $connection="Host=postgres;Username=postgres;Password=$pw;Database="
+        $common=@('-e','RabbitMq__Host=rabbitmq','-e','RabbitMq__Username=booking','-e',"RabbitMq__Password=$pw",
+            '-e',"BOOKING_SERVICE_KEY=$secret",'-e','ASPNETCORE_URLS=http://+:80')
+        $null=Start-CatalogueFixture payment-service ($common+@('-e',"ConnectionStrings__Db=${connection}payment","hotel-booking/payment-service:$Tag"))
+        $null=Start-CatalogueFixture bookings-service ($common+@('-e',"ConnectionStrings__Postgres=${connection}postgres",
+            '-e','ConnectionStrings__Mongo=mongodb://mongodb','-e','PaymentService__Url=http://payment-service:80',
+            '-e','RoomService__Url=http://room-service:8083','-e','PricingService__Url=http://pricing-service:5003',
+            "hotel-booking/bookings-service:$Tag"))
+        $bookingProxy='location /api/booking { proxy_pass http://bookings-service; }'
+    }
     $options=@('-p','127.0.0.1::80')
     $start=''
     if ($Preview) {
@@ -77,6 +95,7 @@ server {
     access_log off;
     root /usr/share/nginx/html;
     $start
+    $bookingProxy
     location /api/rooms { proxy_pass http://room-service:8083; }
     location /api/hotels { proxy_pass http://room-service:8083; }
     location /api/pricing { proxy_pass http://pricing-service:5003; }
@@ -149,6 +168,23 @@ server {
     if ($updated.rooms[0].images -or $updated.rooms[0].hotel.images.Count -ne 1 -or
         $updated.rooms[0].capacity -ne 3 -or $price.basePrice -ne 132.75) { throw 'Unexpected edit side effects' }
     $startDay=[datetime]::UtcNow.Date.AddDays(7)
+    $calendarPath="/api/pricing/room-price/$($created.id)/calendar"
+    $override=@{start=$startDay.AddDays(1).ToString('yyyy-MM-dd');end=$startDay.AddDays(2).ToString('yyyy-MM-dd');amount=150.01;revision=$price.revision}
+    $null=Invoke-CatalogueCheck PUT $calendarPath 403 $override $guest
+    $bad=$override.Clone()
+    $bad.amount=0.001
+    $null=Invoke-CatalogueCheck PUT $calendarPath 400 $bad
+    $changed=Invoke-CatalogueCheck PUT $calendarPath 200 $override
+    $null=Invoke-CatalogueCheck PUT $calendarPath 409 $override
+    $quoteRequest=@{roomId=$id;checkIn=$startDay.ToString('yyyy-MM-dd');checkOut=$startDay.AddDays(3).ToString('yyyy-MM-dd')}
+    $quote=Invoke-CatalogueCheck POST /api/pricing/calculate 200 $quoteRequest -Token ''
+    if ($quote.totalPrice -ne 415.51 -or ($quote.nightlyAmounts -join ',') -ne '132.75,150.01,132.75' -or
+        $changed.periods[0].amount -ne 150.01) { throw 'Published nightly prices mismatch' }
+    $override.revision=$changed.revision
+    $override.amount=$null
+    $null=Invoke-CatalogueCheck PUT $calendarPath 200 $override
+    $restored=Invoke-CatalogueCheck POST /api/pricing/calculate 200 $quoteRequest -Token ''
+    if ($restored.totalPrice -ne 398.25) { throw 'Base rate not restored' }
     $dates=@{start=$startDay.ToString('yyyy-MM-dd');end=$startDay.AddDays(3).ToString('yyyy-MM-dd')}
     $reservation=@{check_in=$dates.start+'T00:00:00Z';check_out=$dates.end+'T00:00:00Z';booking_reference='fixture-only'}
     $query="checkIn=$($reservation.check_in)&checkOut=$($reservation.check_out)"
@@ -181,6 +217,34 @@ server {
     }
     $null=Invoke-CatalogueCheck POST "/api/rooms/$id/release" 200 $reservation -Inventory
     if (Invoke-CatalogueCheck GET "$unitPath/calendar" 200) { throw 'Calendar was not cleared' }
+    if ($CheckBooking) {
+        $owner=Invoke-CatalogueSql auth_test "SELECT user_id FROM users WHERE email='guest@example.invalid'"
+        $bookingId=[guid]::NewGuid()
+        Wait-Catalogue booking {
+            (Invoke-WebRequest -NoProxy "$base/api/booking/$bookingId" -SkipHttpErrorCheck -TimeoutSec 3).StatusCode -eq 401
+        }
+        $current=Invoke-CatalogueCheck GET "/api/pricing/room/$id" 200
+        $override.revision=$current.revision
+        $override.amount=150.01
+        $changed=Invoke-CatalogueCheck PUT $calendarPath 200 $override
+        $item=@{roomId=$id;adults=2;children=0;nights=3;pricePerNight=@{amount=132.75;currency='EUR'}}
+        $body=@{guestId=$owner;bookingId=$bookingId;checkIn=$dates.start;checkOut=$dates.end;items=@($item)}
+        $null=Invoke-CatalogueCheck POST /api/booking 409 $body $guest
+        $item.nightlyAmounts=@(132.75,150.00,132.75)
+        $null=Invoke-CatalogueCheck POST /api/booking 409 $body $guest
+        if (Invoke-CatalogueCheck GET "$unitPath/calendar" 200) { throw 'Invalid quote acquired a hold' }
+        $item.nightlyAmounts=$quote.nightlyAmounts
+        $null=Invoke-CatalogueCheck POST /api/booking 202 $body $guest
+        $override.revision=$changed.revision
+        $override.amount=$null
+        $null=Invoke-CatalogueCheck PUT $calendarPath 200 $override
+        $booked=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 200 -Token $guest
+        if ($booked.totalPrice -ne '415.51 EUR') { throw 'Booking snapshot changed after repricing' }
+        Wait-Catalogue 'payment of 415.51 EUR' {
+            (Invoke-CatalogueSql payment "SELECT amount FROM payment_intents WHERE booking_id='$bookingId'") -eq '41551'
+        }
+        Write-Host 'PASS frozen booking and payment total after rate reset'
+    }
     if ($Preview) {
         $marker=New-TemporaryFile
         Write-Host "Test catalogue $base/start . Stop by removing $marker"

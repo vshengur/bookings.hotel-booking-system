@@ -27,7 +27,7 @@ if ($CheckCatalogue) {
         'PUT /api/rooms/catalogue/properties/0','PUT /api/rooms/catalogue/units/0',
         'GET /api/rooms/catalogue/units/0/calendar','POST /api/rooms/catalogue/units/0/blocks',
         'DELETE /api/rooms/catalogue/units/0/blocks/0',
-        'POST /api/pricing/room-price','PUT /api/pricing/room-price/0') {
+        'POST /api/pricing/room-price','PUT /api/pricing/room-price/0','PUT /api/pricing/room-price/0/calendar') {
         $method, $path = $route.Split(' ')
         $response = Invoke-WebRequest @request -Uri "$base$path" -Method $method
         if ($response.StatusCode -ne 403) { throw "$route expected 403, got $($response.StatusCode)" }

@@ -100,7 +100,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           docker build -t "hotel-booking/pricing-service:$env:GITHUB_SHA" services/pricing-service
           docker pull nginx:1.27-alpine
-          ./deploy/scripts/test-catalogue.ps1 -Tag $env:GITHUB_SHA
+          ./deploy/scripts/test-catalogue.ps1 -Tag $env:GITHUB_SHA -CheckBooking
 
   bookings-service:
     runs-on: ubuntu-latest

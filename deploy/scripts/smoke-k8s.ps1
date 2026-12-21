@@ -50,15 +50,21 @@ if (-not $room) { throw 'No bookable accommodation found.' }
 Write-Host "Selected: $($room.hotel.name), room $($room.room_number), id=$($room.id)"
 $availabilityPath = "/api/rooms/$($room.id)/availability?checkIn=${checkIn}T00:00:00Z&checkOut=${checkOut}T00:00:00Z"
 if (-not (Request GET $availabilityPath).is_available) { throw 'Selected accommodation is unavailable.' }
-$rate = (Request GET '/api/pricing/active') | Where-Object roomId -eq $room.id | Select-Object -First 1
-if ($rate) {
-    $price = @{amount=$rate.basePrice; currency=$rate.currency}
-} else {
-    # Same local test rates as useNightlyRate.ts and the bookings service.
-    $amount = switch ($room.accommodation_type) { 'villa' {350} 'entire_accommodation' {200} default {100} }
-    $price = @{amount=$amount; currency='EUR'}
+function New-SmokeBooking {
+    $item = @{ roomId=$room.id; adults=2; children=0; nights=2 }
+    $rate = (Request GET '/api/pricing/active') | Where-Object roomId -eq $room.id | Select-Object -First 1
+    if ($rate) {
+        $quote = Request POST '/api/pricing/calculate' @{roomId=$room.id;checkIn=$checkIn;checkOut=$checkOut}
+        $item.pricePerNight = @{amount=$quote.nightlyAmounts[0]; currency=$quote.currency}
+        $item.nightlyAmounts = $quote.nightlyAmounts
+    } else {
+        # Same local test rates as useNightlyRate.ts and the bookings service.
+        $amount = switch ($room.accommodation_type) { 'villa' {350} 'entire_accommodation' {200} default {100} }
+        $item.pricePerNight = @{amount=$amount; currency='EUR'}
+    }
+    return @{ bookingId=$bookingId; guestId=$guestId; checkIn=$checkIn; checkOut=$checkOut; items=@($item) }
 }
-$body = @{ bookingId=$bookingId; guestId=$guestId; checkIn=$checkIn; checkOut=$checkOut; items=@(@{ roomId=$room.id; adults=2; children=0; nights=2; pricePerNight=$price }) }
+$body = New-SmokeBooking
 if ($FailureOnly) {
     [void](Request POST '/api/booking' $body)
     [void](Wait-Booking @('AwaitingPayment'))
@@ -109,7 +115,7 @@ $checkIn = (Get-Date).Date.AddDays(130).ToString('yyyy-MM-dd')
 $checkOut = (Get-Date).Date.AddDays(132).ToString('yyyy-MM-dd')
 $availabilityPath = "/api/rooms/$($room.id)/availability?checkIn=${checkIn}T00:00:00Z&checkOut=${checkOut}T00:00:00Z"
 if (-not (Request GET $availabilityPath).is_available) { throw 'Room unavailable for cancellation test.' }
-$body.bookingId = $bookingId; $body.checkIn = $checkIn; $body.checkOut = $checkOut
+$body = New-SmokeBooking
 [void](Request POST '/api/booking' $body)
 Write-Host "Cancellation test booking: $bookingId"
 [void](Wait-Booking @('AwaitingPayment'))
