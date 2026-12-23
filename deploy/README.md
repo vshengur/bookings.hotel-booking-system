@@ -2,6 +2,33 @@
 
 This separate deployment uses Minikube, Helm and optionally Argo CD. It does not import or modify the existing Compose databases. PostgreSQL, MongoDB and RabbitMQ use PVCs; Consul dev mode and Seq are ephemeral. Local development configuration uses simulated payments and JWT verification via auth-service. Do not expose this setup publicly.
 
+## Ежедневный запуск настроенного контура
+
+Откройте Docker Desktop и PowerShell 7.4+ в корне репозитория. Для уже установленного профиля достаточно одной команды.
+
+```powershell
+./deploy/scripts/start-local.ps1
+```
+
+Скрипт запускает остановленный профиль `hotel-booking`, ждёт готовности Deployment и статуса Argo CD `Synced Healthy`, выполняет `release-local.ps1 -CheckOnly` и открывает локальные порты в фоне. [Сайт](http://localhost:5174/) использует этот же адрес для Google OAuth. [Argo CD](https://localhost:8444/) работает с локальным сертификатом. Ключ `-SkipArgoUI` оставляет только проброс сайта. Повторите команду после перезапуска ПК или смены пода интерфейса. Уже занятые порты проверяются без завершения чужих процессов.
+
+Для ручного запуска выполните `minikube start -p hotel-booking`, затем команды port-forward из раздела ниже в отдельных окнах. Состояние можно посмотреть через `kubectl --context hotel-booking -n hotel-booking-local get pods,pvc`. Завершить работу с сохранением профиля можно через `minikube stop -p hotel-booking`.
+
+### Как применить изменения
+
+1. Исправьте код и запустите тесты изменённых сервисов. Для UI выполните `npm --prefix frontend/booking-frontend test`, `npm --prefix frontend/booking-frontend run lint` и `npm --prefix frontend/booking-frontend run build`.
+2. При изменении API сначала выпустите обратно совместимый сервер. Если меняется только UI, пропустите первую команду.
+
+```powershell
+./deploy/scripts/release-local.ps1 -Services room-service
+./deploy/scripts/release-local.ps1 -Services booking-frontend
+./deploy/scripts/start-local.ps1
+./deploy/scripts/check-access.ps1 -CheckCatalogue -CheckGuest -CheckWebhookSignature
+```
+
+3. Скрипт релиза собирает образы в Docker самого Minikube с новым тегом, обновляет параметры Helm в Application, запрашивает синхронизацию и проверяет образы, тома и HTTP. Для совместного выпуска используйте `-Services room-service,booking-frontend`. Для заранее собранных в Minikube образов укажите `-UseExisting -Tag <тег>`. Самостоятельный `helm upgrade` поверх существующего приложения не требуется.
+4. Сверьте параметры `kubectl --context hotel-booking -n argocd get application hotel-booking-local -o yaml` с [манифестом](argocd/application.yaml) и перенесите туда новые теги. После проверки UI зафиксируйте код и манифест в рабочей ветке. Пуш запускает GitHub Actions. Argo CD использует локальный репозиторий Helm и ручную синхронизацию, поэтому сам пуш сервисы не обновляет. Для изменения чарта и отката см. разделы ниже.
+
 ## Prerequisites
 
 Windows PowerShell 7, Docker Desktop, Minikube, kubectl and Helm 3. Allow enough memory for seven PostgreSQL instances, MongoDB, RabbitMQ and the services (8 GB or more recommended). The commands below target the existing `hotel-booking` profile and a dedicated namespace. The Kubernetes UI uses port 5174, independently of Compose on ports 5173 and 8080.
