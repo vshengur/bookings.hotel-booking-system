@@ -423,6 +423,17 @@ server {
         $override.amount=$null
         $null=Invoke-CatalogueCheck PUT $calendarPath 200 $override
         $booked=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 200 -Token $guest
+        # Назначенный управляющий видит занятость, но не получает прав владельца брони.
+        $null=Invoke-CatalogueCheck GET "/api/bookings?guestId=$owner" 403 -Token $first
+        $null=Invoke-CatalogueCheck GET "/api/bookings/history?guestId=$owner" 403 -Token $first
+        $null=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 404 -Token $first
+        $null=Invoke-CatalogueCheck POST "/api/booking/$bookingId/cancel" 404 @{reason='Unauthorized'} $first
+        $null=Invoke-CatalogueCheck POST "/api/booking/$bookingId/confirm" 403 -Token $first
+        $support=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 200 -Token $admin
+        if ($support.guestId -ne $owner -or $support.totalPrice -ne $booked.totalPrice) { throw 'Admin booking mismatch' }
+        $currentGrid=Invoke-CatalogueCheck GET $board 200 -Token $first
+        if ($currentGrid.periods[0].status -ne 'held') { throw 'Missing guest hold on manager board' }
+        Write-Host 'PASS admin can read a guest booking and assigned manager can only see occupancy'
         if ($booked.totalPrice -ne '415.51 EUR') { throw 'Booking snapshot changed after repricing' }
         Wait-Catalogue 'payment of 415.51 EUR' {
             (Invoke-CatalogueSql payment "SELECT amount FROM payment_intents WHERE booking_id='$bookingId' AND status='created'") -eq '41551'
@@ -435,6 +446,10 @@ server {
             Wait-Catalogue confirmation {
                 $confirmed=Invoke-CatalogueCheck GET "/api/booking/$bookingId" 200 -Token $guest
                 $confirmed.status -eq 'Confirmed' -and $confirmed.totalPrice -eq '415.51 EUR'
+            }
+            Wait-Catalogue 'confirmed occupancy' {
+                $afterPayment=Invoke-CatalogueCheck GET $board 200 -Token $first
+                $afterPayment.periods[0].status -eq 'booked'
             }
         }
         Write-Host 'PASS frozen booking and payment total after rate reset'
