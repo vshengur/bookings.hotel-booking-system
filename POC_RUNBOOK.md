@@ -1,5 +1,18 @@
 # Hotel Booking System — PoC Runbook
 
+## Вход сотрудников в Minikube
+
+В PowerShell 7.4 на Windows запустить `./deploy/scripts/start-local.ps1`, при первой настройке выполнить `./deploy/scripts/setup-local-staff.ps1`. Открыть [Staff access](http://localhost:5174/manage). Для одновременной проверки нужны разные профили браузера, поскольку вкладки используют общую сессию.
+
+| Почта | Права | Скопировать пароль в PowerShell |
+| --- | --- | --- |
+| admin@booking.test | Все объекты, создание отелей, роли Google и назначения в Manage access | `./deploy/scripts/copy-staff-password.ps1 admin` |
+| manager@booking.test | Номера и цены назначенных объектов, изначально Grand Central Hotel (ID 1) | `./deploy/scripts/copy-staff-password.ps1 manager` |
+
+После вставки очистить буфер обмена. Пароли случайные, хранятся в зашифрованном виде в `$env:LOCALAPPDATA\HotelBooking` под текущим Windows-пользователем. Повторный запуск проверяет вход, сохраняет пароли и сделанные вручную назначения. Пароль не заменяет вход Google для гостей. Ни одна роль не открывает чужие личные бронирования.
+
+Создание служебной записи доступно только оператору через stdin команды Auth `./bookings-auth-service provision-staff` с полями email, role, name, password. Параметр rotate=true меняет пароль существующего сотрудника с той же ролью и отзывает старые токены. При ручной ротации нужно также обновить локальный PSCredential. Для внешнего развёртывания нужны HTTPS и общий ограничитель попыток между репликами.
+
 ## Prerequisites
 
 - Docker Desktop 4.x+ (с включённым Compose v2)
@@ -80,7 +93,7 @@ VITE_GATEWAY_URL=http://localhost:8080
 
 ```
 
-Единственный вход через Google Sign in. [Права доступа](ACCESS.md).
+Гости входят через Google Sign in. Для сотрудников есть также отдельный вход на /manage по почте и паролю. [Права доступа](ACCESS.md).
 
 #### Настройка Google OAuth (через Consul KV)
 

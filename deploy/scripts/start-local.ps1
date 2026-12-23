@@ -36,12 +36,12 @@ do {
 function Open-LocalService([string]$NamespaceName, [string]$Service, [int]$Port, [int]$Target, [string]$Url, [string]$Title) {
     $forward = $null
     $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue
-    if (!$listener) {
-        $forward = Start-Process -FilePath kubectl -WindowStyle Hidden -PassThru -ArgumentList (
-            $kube + @('-n', $NamespaceName, 'port-forward', "service/$Service", "${Port}:$Target")
-        )
-    }
     for ($i=0; $i -lt 15; $i++) {
+        if (!$listener -and !$forward) {
+            $forward = Start-Process -FilePath kubectl -WindowStyle Hidden -PassThru -ArgumentList (
+                $kube + @('-n', $NamespaceName, 'port-forward', "service/$Service", "${Port}:$Target")
+            )
+        }
         if ($forward -and $forward.HasExited) { throw "kubectl port-forward exited for $Service." }
         try {
             $response = Invoke-WebRequest -NoProxy -Uri $Url -SkipCertificateCheck:($Url.StartsWith('https://localhost:')) -TimeoutSec 3 -MaximumRedirection 0
@@ -50,8 +50,9 @@ function Open-LocalService([string]$NamespaceName, [string]$Service, [int]$Port,
                 return
             }
         } catch { }
-        if ($listener) { throw "Port $Port is busy or $Service did not respond. Check the existing listener." }
         Start-Sleep -Seconds 1
+        # После смены pod старый kubectl может завершиться только при первом обращении к порту.
+        if ($listener) { $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue }
     }
     throw "Could not verify $Url."
 }

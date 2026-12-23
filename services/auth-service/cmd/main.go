@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/vshengur/bookings.auth-service/repository"
+	"github.com/vshengur/bookings.auth-service/services"
+	"io"
 	"log"
+	"os"
 
 	"github.com/gin-gonic/gin"
 	"github.com/vshengur/bookings.auth-service/config"
@@ -31,6 +36,20 @@ func main() {
 			log.Fatalf("Failed to close database connection: %v", err)
 		}
 	}()
+
+	// Учетные данные принимаем только через stdin, без аргументов и переменных окружения.
+	if len(os.Args) > 1 && os.Args[1] == "provision-staff" {
+		var input struct {
+			Email, Role, Name, Password string
+			Rotate                      bool
+		}
+		d := json.NewDecoder(io.LimitReader(os.Stdin, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF || services.ProvisionStaff(repository.Accounts{DB: db}, input.Email, input.Role, input.Name, input.Password, input.Rotate) != nil {
+			log.Fatal("Staff provisioning rejected")
+		}
+		return
+	}
 
 	// Настройка роутера
 	r := gin.Default()

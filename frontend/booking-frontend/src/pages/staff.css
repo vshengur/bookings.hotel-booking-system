@@ -1,0 +1,13 @@
+.staff-access { text-align: center; padding: 2rem 0; }
+.staff-access a { color: var(--muted); font-size: .9rem; }
+.staff-login {
+  width: min(100%, 28rem); margin: 5vh auto; padding: clamp(1.3rem, 5vw, 2.5rem);
+  display: grid; gap: 1.1rem; background: white; border-radius: 24px;
+  border: 1px solid var(--line); box-shadow: var(--shadow); box-sizing: border-box;
+}
+.staff-login h1 { font: 500 2.3rem var(--serif); margin: 0; }
+.staff-login p { margin: 0; color: var(--muted); line-height: 1.5; }
+.staff-login [role=alert] { color: #993c22; }
+.staff-login label { display: grid; gap: .45rem; font-weight: 600; }
+.staff-login input { width: 100%; box-sizing: border-box; padding: .8rem; font-size: 1rem; border: 1px solid #94ada6; border-radius: 10px; }
+.staff-login button { min-height: 48px; }

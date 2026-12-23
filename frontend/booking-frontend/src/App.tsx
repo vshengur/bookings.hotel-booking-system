@@ -13,6 +13,7 @@ import { useAuth } from './useAuth';
 import { useProfile } from './useProfile';
 import BookingInbox from './components/BookingInbox';
 import { lazy, Suspense, useLayoutEffect } from 'react';
+import StaffLogin from './pages/StaffLogin';
 import Icon from './components/Icon';
 
 const Catalogue = lazy(() => import('./pages/Catalogue'));
@@ -42,7 +43,7 @@ function PrivatePage({ children }: { children: React.ReactNode }) {
 
 function ManagePage() {
   const { user } = useAuth();
-  if (user?.role !== 'admin' && user?.role !== 'manager') return <p role="alert">A manager or administrator account is required to manage properties.</p>;
+  if (user?.role !== 'admin' && user?.role !== 'manager') return <StaffLogin gateway={GATEWAY} />;
   return <Suspense fallback="Loading catalogue…"><Catalogue key={user.sub + user.role} /></Suspense>;
 }
 
@@ -97,7 +98,9 @@ function Page({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     if (navigation !== 'POP') window.scrollTo({ top: 0, behavior: 'instant' });
   }, [pathname, navigation]);
-  return <main key={pathname} className={pathname === '/' ? 'catalogue' : 'interior'}>{children}</main>;
+  return <main key={pathname} className={pathname === '/' ? 'catalogue' : 'interior'}>{children}
+    {pathname === '/' && <footer className="staff-access"><Link to="/manage">Staff access</Link></footer>}
+  </main>;
 }
 
 export default function App() {
@@ -110,7 +113,7 @@ export default function App() {
             <Routes>
               {LocalCheck && <Route path="/poc-check" element={<PrivatePage><Suspense fallback="Loading…"><LocalCheck /></Suspense></PrivatePage>} />}
               <Route path="/"                        element={<SearchPage />} />
-              <Route path="/manage"                  element={<PrivatePage><ManagePage /></PrivatePage>} />
+              <Route path="/manage"                  element={<ManagePage />} />
               <Route path="/rooms/:id"               element={<RoomDetailsPage />} />
               <Route path="/hotels/:id"              element={<HotelPage />} />
               <Route path="/booking"                 element={<PrivatePage><BookingFormPage /></PrivatePage>} />

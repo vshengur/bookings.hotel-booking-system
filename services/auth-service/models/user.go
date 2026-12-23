@@ -12,6 +12,7 @@ type User struct {
 	Email        string `gorm:"uniqueIndex;not null"`
 	FullName     string
 	Role         string
+	PasswordHash string     `json:"-" gorm:"not null;default:''"`
 	RoleVersion  string     `json:"-" gorm:"not null;default:''"`
 	ErasureID    string     `json:"-" gorm:"not null;default:''"`
 	ErasurePhase string     `json:"-" gorm:"not null;default:''"`

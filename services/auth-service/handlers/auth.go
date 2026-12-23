@@ -55,6 +55,10 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	}
 
 	dbUser, err := h.UserRepo.FindOrCreate(user)
+	if errors.Is(err, repository.ErrStaffAccount) {
+		c.Status(403)
+		return
+	}
 	if errors.Is(err, repository.ErrPending) {
 		c.JSON(http.StatusConflict, gin.H{"error": "Account deletion in progress"})
 		return

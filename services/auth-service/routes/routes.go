@@ -45,6 +45,8 @@ func setup(r *gin.Engine, db *gorm.DB, accounts handlers.AccountStore, client *h
 
 	// Новый маршрут для авторизации
 	r.GET("/login", authHandler.Login)
+	staff := handlers.StaffHandler{Login: services.NewStaffLogin(userRepo)}
+	r.POST("/staff/login", staff.SignIn)
 	// Callback после авторизации
 	r.GET("/callback", authHandler.GoogleCallback)
 

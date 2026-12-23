@@ -31,6 +31,9 @@ func (r *userRepository) FindByEmail(email string) (*models.User, error) {
 func (r *userRepository) FindOrCreate(user *models.User) (*models.User, error) {
 	existing, err := r.FindByEmail(user.Email)
 	if err == nil {
+		if existing.PasswordHash != "" {
+			return nil, ErrStaffAccount
+		}
 		if existing.ErasurePhase == Cleanup {
 			return nil, ErrPending
 		}
@@ -67,6 +70,9 @@ func (r *userRepository) UpdateUser(id uint, updated *models.User) (*models.User
 	if err != nil {
 		return nil, err
 	}
+	if user.PasswordHash != "" {
+		return nil, ErrStaffAccount
+	}
 	if user.ErasureID != "" {
 		return nil, ErrPending
 	}
@@ -88,7 +94,7 @@ func (r *userRepository) UpdateUser(id uint, updated *models.User) (*models.User
 	return user, nil
 }
 func (r *userRepository) DeleteUser(id uint) error {
-	result := r.db.Where("erasure_id = '' AND coalesce(role,'') <> 'manager'").Delete(&models.User{}, id)
+	result := r.db.Where("erasure_id = '' AND password_hash = '' AND coalesce(role,'') <> 'manager'").Delete(&models.User{}, id)
 	if result.Error != nil {
 		return result.Error
 	}

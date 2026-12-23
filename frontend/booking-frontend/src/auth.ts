@@ -21,8 +21,7 @@ function decodeJwtPayload(token: string): Record<string, unknown> {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export function getUserInfo(): UserInfo | null {
-  const token = getToken();
+export function getUserInfo(token = getToken()): UserInfo | null {
   if (!token) return null;
   try {
     const payload = decodeJwtPayload(token);
@@ -38,6 +37,12 @@ export function getUserInfo(): UserInfo | null {
   } catch {
     return null;
   }
+}
+
+export function acceptStaffToken(token: string) {
+  const user = getUserInfo(token);
+  if (!token || (user?.role !== 'admin' && user?.role !== 'manager')) throw new Error('Invalid staff session');
+  localStorage.setItem(TOKEN_KEY, token);
 }
 
 export function getGuestId(): string {

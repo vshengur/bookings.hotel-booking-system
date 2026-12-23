@@ -54,7 +54,7 @@ try {
     foreach ($db in 'auth_test','room_service_db','pricing_db') { Invoke-CatalogueSql postgres "CREATE DATABASE $db" }
     $files=Get-ChildItem "$PSScriptRoot/../../services/room-service/migrations/*.sql" | Sort-Object Name
     Invoke-CatalogueSql room_service_db (($files | Get-Content -Raw) -join [Environment]::NewLine)
-    $null=Start-CatalogueFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
+    $auth=Start-CatalogueFixture auth-service @('-e','DB_HOST=postgres','-e','DB_NAME=auth_test','-e','DB_USER=postgres','-e','DB_PORT=5432',
         '-e',"DB_PASSWORD=$pw",'-e',"JWT_SECRET=$secret","hotel-booking/auth-service:$AuthTag")
     $null=Start-CatalogueFixture room-service @('-e','DB_HOST=postgres','-e',"DB_PASSWORD=$pw",
         '-e',"BOOKING_SERVICE_KEY=$secret","hotel-booking/room-service:$RoomTag")
@@ -104,6 +104,7 @@ server {
     root /usr/share/nginx/html;
     $start
     $bookingProxy
+    location = /api/auth/staff/login { proxy_pass http://auth-service:8080/staff/login; }
     location /api/auth/property-roles { proxy_pass http://auth-service:8080/property-roles; }
     location = /api/auth/managers { proxy_pass http://auth-service:8080/managers; }
     location /api/rooms { proxy_pass http://room-service:8083; }
@@ -356,6 +357,16 @@ server {
             $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
         }
     }
+    $staff=@{email='local@example.invalid';password=[guid]::NewGuid().ToString('N')}
+    ($staff+@{name='Local';role='manager'}) | ConvertTo-Json -Compress | docker exec -i $auth ./bookings-auth-service provision-staff | Out-Null
+    $session=(Invoke-CatalogueCheck POST /api/auth/staff/login 200 $staff '').token
+    $localId=((Invoke-CatalogueCheck GET /api/auth/managers 200) | Where-Object email -eq $staff.email).id
+    $null=Invoke-CatalogueCheck GET /api/auth/managers 403 -Token $session
+    $null=Invoke-CatalogueCheck PUT "$otherAccess/$localId" 204
+    $scope=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $session
+    if ($scope.hotels.Count -ne 1 -or $scope.hotels[0].id -ne $other.hotel_id) { throw 'Staff scope mismatch' }
+    $null=Invoke-CatalogueCheck DELETE "$otherAccess/$localId" 204
+    if ((Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $session).hotels.Count) { throw 'Staff still assigned' }
     Write-Host 'PASS atomic batch rates and stale manager session after re-grant'
     Write-Host 'PASS manager isolation, room and price ownership, assignment and role revocation'
     if ($CheckBooking) {
