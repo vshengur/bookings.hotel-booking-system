@@ -285,6 +285,15 @@ export type CalendarPeriod = { start: string; end: string } & (
   { status: 'blocked'; block_id: number } | { status: 'held' | 'booked' }
 );
 
+export async function propertyOccupancy(owner: string, hotelId: number, start: string, end: string, signal: AbortSignal) {
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  const query = new URLSearchParams({ start, end });
+  const result = await request<import('../occupancy').OccupancyRow[]>(
+    `/api/rooms/catalogue/properties/${hotelId}/occupancy?${query}`, { cache: 'no-store', signal });
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  return result;
+}
+
 export function roomCalendar(roomId: number, signal: AbortSignal) {
   return request<CalendarPeriod[]>(`/api/rooms/catalogue/units/${roomId}/calendar`, { cache: 'no-store', signal });
 }

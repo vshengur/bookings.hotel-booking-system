@@ -168,6 +168,7 @@ func setupRouter(roomHandler *handlers.RoomHandler) *gin.Engine {
 			rooms.POST("/catalogue", roomHandler.CatalogueAccess, roomHandler.CreateDraft)
 			rooms.PUT("/catalogue/properties/:id", roomHandler.CatalogueAccess, roomHandler.EditProperty)
 			rooms.PUT("/catalogue/units/:id", roomHandler.CatalogueAccess, roomHandler.EditUnit)
+			rooms.GET("/catalogue/properties/:id/occupancy", roomHandler.CatalogueAccess, roomHandler.Occupancy)
 			rooms.GET("/catalogue/units/:id/calendar", roomHandler.CatalogueAccess, roomHandler.Calendar)
 			rooms.POST("/catalogue/units/:id/blocks", roomHandler.CatalogueAccess, roomHandler.BlockDates)
 			rooms.DELETE("/catalogue/units/:id/blocks/:block", roomHandler.CatalogueAccess, roomHandler.ReopenDates)

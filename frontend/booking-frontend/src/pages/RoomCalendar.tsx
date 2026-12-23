@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { changeCalendarRate, closeDates, GatewayError, reopenDates, roomCalendar, type CalendarPeriod, type ManagedRate } from '../api/gateway';
 import { ACCOMMODATION_TYPE_LABEL, type Hotel, type Room } from '../types';
 import './room-calendar.css';
 
 type Props = {
-  owner: string; room: Room; hotel: Hotel; close: () => void;
+  focusDay: string; owner: string; room: Room; hotel: Hotel; close: () => void;
   rate?: ManagedRate; onRate: (rate: ManagedRate) => void; reload: () => void;
 };
 type Block = Extract<CalendarPeriod, { status: 'blocked' }>;
@@ -23,12 +23,13 @@ function shiftMonth(month: string, offset: number) {
   return iso(date);
 }
 
-export default function RoomCalendar({ owner, hotel, room, close, rate, onRate, reload }: Props) {
+export default function RoomCalendar({ focusDay, owner, hotel, room, close, rate, onRate, reload }: Props) {
   const [prices, setPrices] = useState(false);
   const [amount, setAmount] = useState('');
   const [stale, setStale] = useState(false);
   const today = iso(new Date());
-  const [month, setMonth] = useState(monthOf(today));
+  const [month, setMonth] = useState(monthOf(focusDay || today));
+  const pendingDay = useRef(focusDay);
   const [periods, setPeriods] = useState<CalendarPeriod[]>();
   const [revision, setRevision] = useState(0);
   const [start, setStart] = useState('');
@@ -52,7 +53,16 @@ export default function RoomCalendar({ owner, hotel, room, close, rate, onRate, 
         if (!controller.signal.aborted) {
           setPeriods(next);
           setFailed(false);
-          setBlock(old => next.some(p => p.status === 'blocked' && p.block_id === old?.block_id) ? old : undefined);
+          const first = pendingDay.current;
+          if (first) {
+            pendingDay.current = '';
+            const entry = next.find(p => p.start <= first && first < p.end);
+            if (entry?.status === 'blocked') setBlock(entry);
+            if (!entry) {
+              setStart(first);
+              setEnd(tomorrow(first));
+            }
+          } else setBlock(old => next.some(p => p.status === 'blocked' && p.block_id === old?.block_id) ? old : undefined);
         }
       } catch {
         if (!controller.signal.aborted) setFailed(true);
@@ -150,7 +160,7 @@ export default function RoomCalendar({ owner, hotel, room, close, rate, onRate, 
     <div className="studio-top">
       <div><small>{hotel.name}</small><h1>Availability & rates</h1>
         <p>{ACCOMMODATION_TYPE_LABEL[room.accommodation_type]} {room.room_number} · {room.room_type}{!room.is_active && ' · Unpublished draft'}</p></div>
-      <button disabled={busy} onClick={close}>← Back to properties</button>
+      <button disabled={busy} onClick={close}>← {focusDay ? 'Back to occupancy' : 'Back to properties'}</button>
     </div>
     <div className="calendar-mode">
       <div role="group" aria-label="Calendar mode">
@@ -172,6 +182,7 @@ export default function RoomCalendar({ owner, hotel, room, close, rate, onRate, 
             <h2 aria-live="polite">{format(month, { month: 'long', year: 'numeric' })}</h2>
             <button aria-label="Next month" disabled={!nextMonth} onClick={() => setMonth(nextMonth)}>→</button>
           </div>
+          {focusDay && monthOf(focusDay) === month && <p>{label(focusDay)} · {statuses[periods.find(p => p.start <= focusDay && focusDay < p.end)?.status ?? 'open']}</p>}
           <div className="month-grid">
             {['Mo','Tu','We','Th','Fr','Sa','Su'].map(d => <span key={d}>{d}</span>)}
             {Array.from({ length: days }, (_, i) => {
@@ -184,7 +195,7 @@ export default function RoomCalendar({ owner, hotel, room, close, rate, onRate, 
               const value = prices && rate && state !== 'past' ? custom?.amount ?? rate.basePrice : undefined;
               const text = label(date) + ', ' + (state === 'past' ? 'Past' : statuses[state]) +
                 (value ? ', ' + money(value) : '');
-              return <button key={date} className={state + (prices && custom ? ' special' : '')} style={i === 0 ? { gridColumnStart: offset + 1 } : undefined}
+              return <button key={date} className={state + (date === focusDay ? ' board-focus' : '') + (prices && custom ? ' special' : '')} style={i === 0 ? { gridColumnStart: offset + 1 } : undefined}
                 disabled={date === '9999-12-31' || state === 'past' || (!prices && state !== 'open' && state !== 'blocked')} aria-current={date === today ? 'date' : undefined}
                 aria-label={text} title={text} aria-pressed={selected} onClick={() => choose(date, period)}>{i+1}
                 {value && <b>{value.toFixed(2).replace(/\.00$/, '')}</b>}</button>;

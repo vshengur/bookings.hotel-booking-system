@@ -131,6 +131,13 @@ type DateRange struct {
 	End   string `json:"end" binding:"required"`
 }
 
+type OccupancyRow struct {
+	RoomID     int64            `json:"room_id"`
+	RoomNumber string           `json:"room_number"`
+	RoomType   string           `json:"room_type"`
+	Periods    []CalendarPeriod `json:"periods"`
+}
+
 // Only manual closures expose an ID. Booking and guest identifiers stay private.
 type CalendarPeriod struct {
 	DateRange

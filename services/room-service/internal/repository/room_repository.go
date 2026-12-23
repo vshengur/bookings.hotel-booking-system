@@ -38,6 +38,7 @@ type RoomRepository interface {
 	ReserveRoom(roomID int64, checkIn, checkOut time.Time, bookingReference string, reservedUntil time.Time) (*models.RoomAvailability, error)
 	ReleaseRoom(roomID int64, bookingReference string) error
 	ConfirmRoom(roomID int64, bookingReference string) error
+	Occupancy(hotelID int64, start, end, now time.Time) ([]models.Room, error)
 	Calendar(roomID int64, today time.Time) ([]models.RoomAvailability, error)
 	BlockDates(roomID int64, start, end time.Time) error
 	ReopenDates(roomID, blockID int64) error

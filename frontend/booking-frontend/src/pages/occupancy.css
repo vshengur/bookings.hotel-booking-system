@@ -1,0 +1,37 @@
+.board { grid-template-columns: minmax(0, 1fr); }
+.board .studio-top { flex-wrap: wrap; }
+.board .studio-top small { overflow-wrap: anywhere; }
+.board-controls, .board-key, .board-key span { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.board-controls span { margin-left: auto; color: var(--muted); font-size: .85rem; }
+.board .board-controls input { width: 10rem; padding: .52rem; }
+.board-controls button { min-height: 44px; }
+.board-summary { display: grid; grid-template-columns: 1.35fr repeat(3, 1fr); gap: .75rem; }
+.board-summary > div {
+  display: grid; align-content: start; gap: .35rem; background: white; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 18px; padding: 1.15rem; font-size: .85rem;
+}
+.board-summary strong { font: 500 2.2rem var(--serif); color: var(--ink); }
+.board-summary > div:first-child { color: #d3efe3; background: var(--dark); border-color: var(--dark); }
+.board-summary > div:first-child strong { color: white; }
+.board-key { gap: .6rem 1.1rem; margin-block: 1rem; font-size: .86rem; }
+.board-key b { width: 26px; line-height: 26px; text-align: center; border-radius: 7px; }
+.board-scroll { max-height: 62vh; overflow: auto; border-block: 1px solid var(--line); }
+.board-scroll table { width: 100%; border-spacing: 3px 5px; font-size: .92rem; text-align: center; }
+.board-scroll th { position: sticky; background: white; padding: .4rem 0; }
+.board-scroll tr > th:first-child { left: 0; text-align: left; width: 8rem; min-width: 6rem; overflow-wrap: anywhere; box-shadow: 3px 0 white; }
+.board-scroll thead th { top: 0; z-index: 1; }
+.board-scroll thead th:first-child { z-index: 2; }
+.board-scroll th span { display: block; font-size: .78rem; color: var(--muted); font-weight: 400; }
+.board-scroll th[aria-current] { border-bottom: 2px solid var(--sea); }
+.board-scroll td { padding: 0; }
+.board-scroll td button { width: 100%; min-width: 44px; height: 48px; padding: 0; font-size: .95rem; border-radius: 8px; }
+.board-scroll td button:is(:hover,:focus-visible) { outline: 2px solid var(--dark); outline-offset: -2px; }
+.inventory .month-grid .board-focus { box-shadow: inset 0 0 0 2px var(--dark); }
+@media (max-width: 680px) {
+  .board-summary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+  .board-summary > div { padding: .85rem; }
+  .board-controls { max-width: 23rem; }
+  .board-controls span { margin-left: 0; }
+  .board .board-controls input { width: calc(100% - 7.5rem); }
+  .board-scroll tr > th:first-child { width: 5.2rem; min-width: 5.2rem; }
+}

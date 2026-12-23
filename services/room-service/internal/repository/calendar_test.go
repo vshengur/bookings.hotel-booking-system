@@ -112,3 +112,40 @@ func TestReservationRacingClosure(t *testing.T) {
 		t.Fatalf("expected one winner, got %v / %v", a, b)
 	}
 }
+
+func TestOccupancyWindow(t *testing.T) {
+	repo, db := testRepository(t)
+	room, err := repo.GetByID(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, end := period()
+	now := time.Now().UTC()
+	if _, err := repo.ReserveRoom(1, start, end, "private", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(from, until, at time.Time, count int) {
+		t.Helper()
+		rows, err := repo.Occupancy(room.HotelID, from, until, at)
+		if err != nil || len(rows) != 1 || rows[0].ID != 1 || len(rows[0].Availabilities) != count {
+			t.Fatalf("occupancy %v: %+v", err, rows)
+		}
+		for _, a := range rows[0].Availabilities {
+			if a.BookingReference != nil || a.BookingID != nil || a.ID != 0 {
+				t.Fatal("private field selected")
+			}
+		}
+	}
+	check(start, end, now, 1)
+	check(start.AddDate(0, 0, 1), end, now, 1)
+	check(start.AddDate(0, 0, -1), start, now, 0)
+	check(end, end.AddDate(0, 0, 1), now, 0)
+	check(start, end, now.Add(time.Minute), 0)
+	if err := db.Model(&models.Room{}).Where("id=1").Update("is_active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.Occupancy(room.HotelID, start, end, now)
+	if err != nil || len(rows) != 0 {
+		t.Fatal("draft included", err)
+	}
+}

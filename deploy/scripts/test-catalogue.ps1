@@ -245,6 +245,11 @@ server {
     $restored=Invoke-CatalogueCheck POST /api/pricing/calculate 200 $quoteRequest -Token ''
     if ($restored.totalPrice -ne 398.25) { throw 'Base rate not restored' }
     $dates=@{start=$startDay.ToString('yyyy-MM-dd');end=$startDay.AddDays(3).ToString('yyyy-MM-dd')}
+    $board="$propertyPath/occupancy?start=$($dates.start)&end=$($dates.end)"
+    $null=Invoke-CatalogueCheck GET $board 403 -Token $guest
+    $null=Invoke-CatalogueCheck GET $board 404 -Token $second
+    $null=Invoke-CatalogueCheck GET "$propertyPath/occupancy?start=$($dates.end)&end=$($dates.start)" 400
+    $null=Invoke-CatalogueCheck GET "$propertyPath/occupancy?start=$($dates.start)&end=$($startDay.AddDays(32).ToString('yyyy-MM-dd'))" 400
     $reservation=@{check_in=$dates.start+'T00:00:00Z';check_out=$dates.end+'T00:00:00Z';booking_reference='fixture-only'}
     $query="checkIn=$($reservation.check_in)&checkOut=$($reservation.check_out)"
     $availability="/api/rooms/$id/availability?$query"
@@ -256,6 +261,9 @@ server {
     $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 204 $dates
     $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 409 $dates
     $block=Invoke-CatalogueCheck GET "$unitPath/calendar" 200
+    $grid=Invoke-CatalogueCheck GET $board 200 -Token $first
+    if ($grid.room_id -ne $id -or $grid.periods.Count -ne 1 -or $grid.periods[0].status -ne 'blocked' -or
+        (Compare-Object @('end','start','status') @($grid.periods[0].PSObject.Properties.Name))) { throw 'Board closure mismatch' }
     if (!$block.block_id -or $block.status -ne 'blocked' -or $block.start -ne $dates.start -or $block.end -ne $dates.end) { throw 'Missing calendar block' }
     if ((Invoke-CatalogueCheck GET $availability 200 -Token '').is_available -or
         (Invoke-CatalogueCheck GET $search 200 -Token '').rooms.Count) { throw 'Closed dates available to guests' }
@@ -271,6 +279,9 @@ server {
         if ($state -eq 'booked') { $null=Invoke-CatalogueCheck POST "/api/rooms/$id/confirm" 200 $reservation -Inventory }
         $null=Invoke-CatalogueCheck PUT $unitPath 409 ($unitEdit+@{amenities=@()}) $first
         $period=Invoke-CatalogueCheck GET "$unitPath/calendar" 200
+        $grid=Invoke-CatalogueCheck GET $board 200
+        if ($grid.periods.Count -ne 1 -or $grid.periods[0].status -ne $state -or
+            (Compare-Object @('end','start','status') @($grid.periods[0].PSObject.Properties.Name))) { throw 'Board stay mismatch' }
         if ($period.status -ne $state -or (Compare-Object @('end','start','status') @($period.PSObject.Properties.Name))) { throw 'Unexpected calendar disclosure or status' }
         $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 409 $dates
         $null=Invoke-CatalogueCheck DELETE "$unitPath/blocks/$($hold.reservation_id)" 404
@@ -320,6 +331,7 @@ server {
     $empty=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $first
     if ($empty.hotels.Count -or $empty.rooms.Count) { throw 'Access retained after revocation' }
     $null=Invoke-CatalogueCheck GET "$unitPath/calendar" 404 -Token $first
+    $null=Invoke-CatalogueCheck GET $board 404 -Token $first
     $null=Invoke-CatalogueCheck PUT $calendarPath 404 $override $first
     $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
     $old=New-CatalogueSession manager maya
@@ -374,6 +386,8 @@ server {
         if ($saved.basePrice -ne $item.basePrice) { throw 'Imported rate mismatch' }
         $null=Invoke-CatalogueCheck GET "/api/rooms/$($item.roomId)" 404
     }
+    $otherGrid=Invoke-CatalogueCheck GET "/api/rooms/catalogue/properties/$($other.hotel_id)/occupancy?start=$($dates.start)&end=$($dates.end)" 200 -Token $second
+    if (@($otherGrid).Count -ne 1 -or $otherGrid.room_id -ne $other.id) { throw 'Draft or unrelated room on occupancy board' }
     Write-Host 'PASS room-specific rates, atomic validation, conflict, ownership and drafts'
     $staff=@{email='local@example.invalid';password=[guid]::NewGuid().ToString('N')}
     ($staff+@{name='Local';role='manager'}) | ConvertTo-Json -Compress | docker exec -i $auth ./bookings-auth-service provision-staff | Out-Null

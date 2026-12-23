@@ -58,6 +58,21 @@ func (h *RoomHandler) BlockDates(c *gin.Context) {
 	saveCatalogueChange(c, catalogueService(c).BlockDates)
 }
 
+func (h *RoomHandler) Occupancy(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id < 1 {
+		c.Status(400)
+		return
+	}
+	rows, err := catalogueService(c).Occupancy(id, models.DateRange{Start: c.Query("start"), End: c.Query("end")})
+	if err != nil {
+		catalogueError(c, err)
+		return
+	}
+	c.JSON(200, rows)
+}
+
 func (h *RoomHandler) Calendar(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	roomID, err := strconv.ParseInt(c.Param("id"), 10, 64)

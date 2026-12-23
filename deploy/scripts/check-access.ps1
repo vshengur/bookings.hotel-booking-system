@@ -34,6 +34,7 @@ if ($CheckCatalogue) {
         'GET /api/rooms/catalogue/properties/0/managers','PUT /api/rooms/catalogue/properties/0/managers/0',
         'DELETE /api/rooms/catalogue/properties/0/managers/0','GET /api/rooms/catalogue/managers/0/properties',
         'PUT /api/rooms/catalogue/properties/0','PUT /api/rooms/catalogue/units/0',
+        'GET /api/rooms/catalogue/properties/0/occupancy',
         'GET /api/rooms/catalogue/units/0/calendar','POST /api/rooms/catalogue/units/0/blocks',
         'DELETE /api/rooms/catalogue/units/0/blocks/0',
         'POST /api/pricing/room-price/batch','POST /api/pricing/room-price','PUT /api/pricing/room-price/0','PUT /api/pricing/room-price/0/calendar') {

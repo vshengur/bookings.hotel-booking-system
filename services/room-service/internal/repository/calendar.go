@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/vshengur/bookings.room-service/internal/models"
@@ -32,6 +33,22 @@ func (r *roomRepository) Calendar(roomID int64, today time.Time) ([]models.RoomA
 	err := unavailable(r.db, time.Now().UTC()).Select("id", "status", "check_in_date", "check_out_date", "reserved_until").
 		Where("room_id = ? AND check_out_date > ?", roomID, today).Order("check_in_date, id").Find(&periods).Error
 	return periods, err
+}
+
+// Назначение, опубликованные номера и занятые ночи читаем в одном снимке БД.
+func (r *roomRepository) Occupancy(hotelID int64, start, end, now time.Time) ([]models.Room, error) {
+	var rooms []models.Room
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.hotels(tx, "id").Select("id").First(&models.Hotel{}, hotelID).Error; err != nil {
+			return err
+		}
+		return tx.Select("id", "room_number", "room_type").
+			Where("hotel_id=? AND is_active AND deleted_at IS NULL", hotelID).
+			Preload("Availabilities", func(q *gorm.DB) *gorm.DB {
+				return conflicts(q, start, end, now).Select("room_id", "status", "check_in_date", "check_out_date", "reserved_until").Order("check_in_date")
+			}).Order("room_number, id").Find(&rooms).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return rooms, err
 }
 
 func (r *roomRepository) BlockDates(roomID int64, start, end time.Time) error {

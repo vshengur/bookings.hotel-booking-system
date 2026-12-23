@@ -11,6 +11,7 @@ import AmenityEditor from './AmenityEditor';
 import AccountRoles from './AccountRoles';
 import MissingRates from './MissingRates';
 import PropertyAccess from './PropertyAccess';
+import OccupancyBoard from './OccupancyBoard';
 import RoomCalendar from './RoomCalendar';
 import './catalogue.css';
 
@@ -83,6 +84,8 @@ export default function Catalogue() {
   const [selected, setSelected] = useState(0);
   const [edit, setEdit] = useState<Editor>();
   const [listing, setListing] = useState<Listing>();
+  const [boardStart, setBoardStart] = useState('');
+  const [focusDay, setFocusDay] = useState('');
   const [calendar, setCalendar] = useState<Room>();
   const [amount, setAmount] = useState('');
   const [nights, setNights] = useState(3);
@@ -180,11 +183,28 @@ export default function Catalogue() {
       setData(undefined);
       setAttempt(n => n + 1);
     }} />;
-  if (calendar && hotel) return <RoomCalendar owner={owner} room={calendar} hotel={hotel}
+  function refreshProperties() {
+    setCalendar(undefined);
+    setBoardStart('');
+    setFocusDay('');
+    open();
+    setData(undefined);
+    setAttempt(n => n + 1);
+  }
+  if (boardStart && hotel && !calendar) return <OccupancyBoard key={hotel.id + ':' + boardStart}
+    owner={owner} hotel={hotel} start={boardStart} change={setBoardStart} close={refreshProperties}
+    inspect={(id, day) => {
+      const room = rooms.find(r => r.id === id);
+      if (!room) { refreshProperties(); return; }
+      open();
+      setFocusDay(day);
+      setCalendar(room);
+    }} />;
+  if (calendar && hotel) return <RoomCalendar focusDay={focusDay} owner={owner} room={calendar} hotel={hotel}
     rate={rateFor(calendar)}
     onRate={updated => setData({ ...data, rates: data.rates.map(r => r.id === updated.id ? updated : r) })}
-    reload={() => { setCalendar(undefined); open(); setData(undefined); setAttempt(n => n+1); }}
-    close={() => { setCalendar(undefined); open(); }} />;
+    reload={refreshProperties}
+    close={() => { setCalendar(undefined); setFocusDay(''); open(); }} />;
   if (listing) return <ListingEditor owner={owner} listing={listing} cancel={() => openListing()} refresh={refreshListing}
     readFields={fields => listing.kind === 'property' ? propertyFields(reader(fields)) : roomFields(fields)}>
     {listing.kind === 'property' ? <PropertyFields hotel={listing.item} /> : <><RoomFields room={listing.item} title={hotel!.name} /><AmenityEditor existing={listing.item.amenities} /></>}
@@ -216,6 +236,12 @@ export default function Catalogue() {
           <div><small>{PROPERTY_TYPE_LABEL[hotel.property_type]}</small><h2>{hotel.name}</h2>
             <p><Icon name="pin" size={16} /> {hotel.address}, {hotel.city}, {hotel.country}</p></div>
           <div className="studio-actions">
+            <button className="primary-btn" onClick={() => {
+              open();
+              setSelected(hotel.id);
+              setShowAccess(false);
+              setBoardStart(new Date().toISOString().slice(0, 10));
+            }}><Icon name="dates" size={16} /> Occupancy</button>
             {admin && <button aria-expanded={showAccess} onClick={() => setShowAccess(v => !v)}>Manage access</button>}
             <button onClick={() => openListing({ kind: 'property', item: hotel })}>Edit property</button>
             <button onClick={() => open({ kind: 'unit', hotel })}>+ Add accommodation</button>

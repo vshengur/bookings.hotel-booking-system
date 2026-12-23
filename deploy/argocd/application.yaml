@@ -27,17 +27,17 @@ spec:
         - name: imageTags.guest-service
           value: rates-1221-05
           forceString: true
-        - name: imageTags.room-service
-          value: amenities-1223-01
-          forceString: true
         - name: imageTags.auth-service
           value: staff-1223-02
           forceString: true
-        - name: imageTags.booking-frontend
-          value: import-1223-03
-          forceString: true
         - name: imageTags.pricing-service
           value: import-1223-03
+          forceString: true
+        - name: imageTags.booking-frontend
+          value: board-1223-04
+          forceString: true
+        - name: imageTags.room-service
+          value: board-1223-04
           forceString: true
   destination:
     server: https://kubernetes.default.svc

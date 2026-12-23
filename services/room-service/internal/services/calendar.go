@@ -11,6 +11,10 @@ func (s *roomService) Calendar(roomID int64) ([]models.CalendarPeriod, error) {
 	if err != nil {
 		return nil, err
 	}
+	return calendarPeriods(rows), nil
+}
+
+func calendarPeriods(rows []models.RoomAvailability) []models.CalendarPeriod {
 	periods := make([]models.CalendarPeriod, 0, len(rows))
 	for _, row := range rows {
 		p := models.CalendarPeriod{Status: "booked", DateRange: models.DateRange{Start: row.CheckInDate.UTC().Format(time.DateOnly), End: row.CheckOutDate.UTC().Format(time.DateOnly)}}
@@ -22,7 +26,25 @@ func (s *roomService) Calendar(roomID int64) ([]models.CalendarPeriod, error) {
 		}
 		periods = append(periods, p)
 	}
-	return periods, nil
+	return periods
+}
+
+func (s *roomService) Occupancy(hotelID int64, period models.DateRange) ([]models.OccupancyRow, error) {
+	now := time.Now().UTC()
+	start, err := time.Parse(time.DateOnly, period.Start)
+	end, endErr := time.Parse(time.DateOnly, period.End)
+	if err != nil || endErr != nil || start.Before(now.Truncate(24*time.Hour)) || !end.After(start) || end.Sub(start) > 31*24*time.Hour {
+		return nil, models.ErrInvalidReservation
+	}
+	rooms, err := s.repo.Occupancy(hotelID, start, end, now)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]models.OccupancyRow, 0, len(rooms))
+	for _, room := range rooms {
+		result = append(result, models.OccupancyRow{RoomID: room.ID, RoomNumber: room.RoomNumber, RoomType: room.RoomType, Periods: calendarPeriods(room.Availabilities)})
+	}
+	return result, nil
 }
 
 func (s *roomService) BlockDates(roomID int64, period *models.DateRange) error {

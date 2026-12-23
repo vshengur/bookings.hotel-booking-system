@@ -34,6 +34,7 @@ type RoomService interface {
 	SearchRooms(req *models.SearchRoomsRequest) (*models.SearchRoomsResponse, error)
 
 	// Availability methods
+	Occupancy(hotelID int64, period models.DateRange) ([]models.OccupancyRow, error)
 	Calendar(roomID int64) ([]models.CalendarPeriod, error)
 	BlockDates(roomID int64, period *models.DateRange) error
 	ReopenDates(roomID, blockID int64) error

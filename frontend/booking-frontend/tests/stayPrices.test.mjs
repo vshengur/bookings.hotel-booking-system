@@ -1,3 +1,4 @@
+import { occupancy, shiftDate } from '../src/occupancy.ts';
 import { rateTemplate, parseRateSheet } from '../src/rateSheet.ts';
 import { amenityOptions, hasAmenities, amenityFields } from '../src/amenities.ts';
 import test from 'node:test';
@@ -82,4 +83,26 @@ test('CSV accepts comma-delimited sheets and enforces a 100 room limit', () => {
   const csv = rateTemplate(units, hotels).replaceAll(';', ',').replaceAll(',\r\n', ',100\r\n');
   assert.equal(parseRateSheet(csv, units, hotels).length, 100);
   assert.throws(() => parseRateSheet(csv + '101,Hotel 1 · Inn,Room A,23', units, hotels), /100/);
+});
+
+test('occupancy counts booked nights, excludes closures and releases checkout across a leap day', () => {
+  const start = '2028-02-28';
+  const { totals, days, rooms, available, percent } = occupancy([{ periods: [
+    { start: '2028-02-26', end: '2028-03-01', status: 'booked' },
+    { start: '2028-03-01', end: '2028-03-03', status: 'held' },
+    { start: '2028-03-10', end: '2028-04-01', status: 'blocked' },
+  ] }, { periods: [] }], start);
+  assert.equal(days.at(-1), '2028-03-12');
+  assert.equal(rooms[0].cells[2].status, 'held');
+  assert.equal(rooms[0].cells[4].status, 'open');
+  assert.deepEqual(totals, { booked: 2, held: 2, blocked: 3, open: 21 });
+  assert.equal(available, 25);
+  assert.equal(percent, 8);
+  assert.equal(shiftDate('2027-01-01', -1), '2026-12-31');
+});
+
+test('no occupancy percentage when all nights are closed or the property is empty', () => {
+  assert.equal(occupancy([], '2027-01-01').percent, null);
+  const row = { periods: [{ start: '2027-01-01', end: '2027-01-15', status: 'blocked' }] };
+  assert.equal(occupancy([row], '2027-01-01').percent, null);
 });
