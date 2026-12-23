@@ -21,9 +21,6 @@ spec:
         - name: imageTags.notification-service
           value: retention-1220-17
           forceString: true
-        - name: imageTags.bookings-service
-          value: rates-1221-05
-          forceString: true
         - name: imageTags.guest-service
           value: rates-1221-05
           forceString: true
@@ -33,11 +30,14 @@ spec:
         - name: imageTags.pricing-service
           value: import-1223-03
           forceString: true
-        - name: imageTags.booking-frontend
-          value: board-1223-04
-          forceString: true
         - name: imageTags.room-service
           value: board-1223-04
+          forceString: true
+        - name: imageTags.bookings-service
+          value: stays-1223-05
+          forceString: true
+        - name: imageTags.booking-frontend
+          value: stays-1223-06
           forceString: true
   destination:
     server: https://kubernetes.default.svc

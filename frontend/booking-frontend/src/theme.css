@@ -316,7 +316,7 @@ body:has(.lightbox-overlay[open]) { overflow: hidden; }
   main, .app-header { width: calc(100% - 32px); }
   main, main.interior { padding-top: 1rem; }
   .app-header { min-height: 66px; flex-wrap: nowrap; }
-  .app-logo { font-size: 1.28rem; gap: .4rem; }
+  .app-logo { font-size: 1.28rem; gap: .4rem; white-space: normal; line-height: 1.05; }
   .app-logo img { width: 29px; height: 29px; }
   .app-nav { gap: .15rem; }
   .app-nav .nav-btn { padding: .5rem; }

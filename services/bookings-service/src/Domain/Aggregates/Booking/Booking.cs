@@ -26,6 +26,10 @@ public sealed class Booking : Entity, IAggregateRoot
     public int HoldMinutes { get; private set; }
     public DateTime PaymentDeadlineUtc => CreatedAtUtc.AddMinutes(HoldMinutes);
     public DateTime? ConfirmedAtUtc { get; private set; }
+    public DateTime? CheckedInAtUtc { get; private set; }
+    public DateTime? CheckedOutAtUtc { get; private set; }
+    public Guid? CheckedInBy { get; private set; }
+    public Guid? CheckedOutBy { get; private set; }
     public DateTime? CancelledAtUtc { get; private set; }
     public IReadOnlyCollection<BookingLineItem> Items => new ReadOnlyCollection<BookingLineItem>(_items);
     public Money TotalPrice => _items.Aggregate(Money.Zero(_items.FirstOrDefault()?.PricePerNight.Currency ?? "EUR"),
@@ -84,9 +88,36 @@ public sealed class Booking : Entity, IAggregateRoot
             throw new BusinessRuleException("Provide a positive amount in cents precision for each night.");
     }
 
+    public bool CanCheckIn(DateOnly today) => Status == BookingStatus.Confirmed &&
+        CheckedInAtUtc == null && CheckInDate <= today && today < CheckOutDate;
+
+    public bool CanCheckOut(DateOnly today) => Status == BookingStatus.Confirmed &&
+        CheckedInAtUtc != null && CheckedOutAtUtc == null && today >= CheckOutDate;
+
+    public void RegisterStay(bool arrival, Guid staff, DateTime utc)
+    {
+        var today = DateOnly.FromDateTime(utc);
+        if (staff == Guid.Empty || utc.Kind != DateTimeKind.Utc)
+            throw new BusinessRuleException("Staff identity and UTC time are required.");
+        if (arrival)
+        {
+            if (!CanCheckIn(today)) throw new BusinessRuleException("Check-in requires a confirmed stay within its dates.");
+            CheckedInAtUtc = utc;
+            CheckedInBy = staff;
+        }
+        else
+        {
+            if (!CanCheckOut(today)) throw new BusinessRuleException("Check-out requires an arrival and the scheduled departure date.");
+            CheckedOutAtUtc = utc;
+            CheckedOutBy = staff;
+        }
+    }
+
     // Validate before performing external inventory operations, and also enforce it on direct domain calls.
     public void ValidateTransition(BookingStatus target, string? reason = null)
     {
+        if (target == BookingStatus.Cancelled && CheckedInAtUtc.HasValue)
+            throw new BusinessRuleException("A stay cannot be cancelled after check-in.");
         if (Status == BookingStatus.Cancelled && target != Status)
             throw new BookingAlreadyCancelledException();
         if (Status is BookingStatus.Expired or BookingStatus.Failed && target != Status)

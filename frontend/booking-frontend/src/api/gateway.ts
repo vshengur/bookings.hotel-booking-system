@@ -285,6 +285,27 @@ export type CalendarPeriod = { start: string; end: string } & (
   { status: 'blocked'; block_id: number } | { status: 'held' | 'booked' }
 );
 
+export type PropertyStay = {
+  id: string; rooms: string[]; arrival: string; departure: string; adults: number; children: number;
+  status: string; checkedInAtUtc: string | null; checkedOutAtUtc: string | null; canCheckIn: boolean; canCheckOut: boolean;
+};
+export type StayPage = {
+  stays: PropertyStay[]; total: number;
+  payments: { currency: string; gross: number; refunded: number; net: number }[] | null;
+};
+
+export async function propertyStays(owner: string, propertyId: number, start: string, end: string, page: number, signal: AbortSignal) {
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  const query = new URLSearchParams({ start, end, page: String(page) });
+  const result = await request<StayPage>(`/api/bookings/properties/${propertyId}/stays?${query}`, { signal, cache: 'no-store' });
+  if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
+  return result;
+}
+
+export function registerStay(owner: string, propertyId: number, id: string, operation: 'check-in' | 'check-out') {
+  return manage<void>(owner, `/api/bookings/properties/${propertyId}/stays/${id}/${operation}`, 'POST');
+}
+
 export async function propertyOccupancy(owner: string, hotelId: number, start: string, end: string, signal: AbortSignal) {
   if (getUserInfo()?.sub !== owner) throw new Error('Account changed');
   const query = new URLSearchParams({ start, end });

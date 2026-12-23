@@ -41,10 +41,10 @@ public sealed class GuestErasure(BookingDbContext db, IGuestSpending spending)
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT id FROM bookings WHERE guest_id={owner} ORDER BY id FOR UPDATE", ct);
         var rows = await db.Bookings.AsNoTracking().Where(b => b.GuestId == owner)
-            .Select(b => new { b.Id, b.Status, b.CheckOutDate }).ToListAsync(ct);
+            .Select(b => new { b.Id, b.Status, b.CheckOutDate, b.CheckedInAtUtc, b.CheckedOutAtUtc }).ToListAsync(ct);
         if (rows.Any(b => b.Status switch {
             BookingStatus.Cancelled or BookingStatus.Failed or BookingStatus.Expired => false,
-            BookingStatus.Confirmed => b.CheckOutDate > today,
+            BookingStatus.Confirmed => b.CheckOutDate > today || (b.CheckedInAtUtc != null && b.CheckedOutAtUtc == null),
             _ => true
         }) || await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT FROM pending_inventory_transitions t JOIN bookings b ON b.id=t.booking_id

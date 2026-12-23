@@ -45,6 +45,13 @@ public static class DependencyInjection
         });
 
         var roomServiceUrl = configuration["RoomService:Url"] ?? "http://localhost:8081";
+        services.AddHttpClient<PropertyDirectory>(client =>
+        {
+            client.BaseAddress = new Uri(roomServiceUrl);
+            client.Timeout = TimeSpan.FromSeconds(5);
+        }).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler
+            { AllowAutoRedirect = false, UseCookies = false });
+        services.AddScoped<StayRegister>();
         services.AddHttpClient<RoomServiceInventoryGateway>(client =>
         {
             client.BaseAddress = new Uri(roomServiceUrl);

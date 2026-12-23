@@ -1,0 +1,35 @@
+.register { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.register .studio-top, .register-controls, .register-review { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.register-controls { border: none; padding: 0; margin: 0; min-width: 0; }
+.register .register-controls :is(select, input) { width: auto; max-width: 100%; padding: .6rem; min-height: 44px; }
+.register-controls button { min-height: 44px; }
+.register-controls button:last-child { margin-left: auto; }
+.register-totals, .register-row {
+  display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: center; padding: 1.1rem 0; border-top: 1px solid var(--line);
+}
+.register-totals { grid-template-columns: repeat(3, minmax(0,1fr)); padding: 1rem 0 0; margin-top: 1rem; }
+.register-totals div { background: var(--paper); color: var(--muted); padding: 1rem; border-radius: 14px; font-size: .87rem; }
+.register-totals strong { display: block; margin-top: .35rem; font: 500 clamp(1.2rem, 2.5vw, 1.75rem) var(--serif); color: var(--ink); }
+.register-totals div:first-child { background: var(--dark); color: var(--mint); }
+.register-totals div:first-child strong { color: white; }
+.register-row > div:not(.register-review) { display: grid; gap: .38rem; }
+.register-row span { color: var(--muted); font-size: .86rem; }
+.register-state { justify-items: end; }
+.register-state .ready { color: var(--sea); font-weight: 600; }
+.register-review, .register-note { grid-column: 1 / -1; padding: 1rem; background: var(--mint); border-radius: 12px; }
+.register-review p { margin: 0 auto 0 0; color: var(--ink); }
+.register-review button:not(.primary-btn) { background: white; }
+.register-row:last-child { padding-bottom: 0; }
+@media (max-width: 700px) {
+  .register fieldset.register-controls button[aria-label] { width: 44px; padding-inline: 0; }
+  .register fieldset.register-controls input { flex: 1 1 calc(100% - 88px - 1.2rem); }
+  .register fieldset.register-controls select { flex: 1; }
+  .register fieldset.register-controls button { padding-inline: .7rem; }
+  .register-row { grid-template-columns: minmax(0,1fr); gap: .7rem; }
+  .register-state { grid-template-columns: 1fr auto; align-items: center; justify-items: start; }
+  .register-totals { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+  .register-totals div { padding: .75rem; }
+  .register-totals div:first-child { grid-column: 1 / -1; }
+  .register-controls button:last-child { margin-left: 0; }
+}

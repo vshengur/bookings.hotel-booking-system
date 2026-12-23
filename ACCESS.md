@@ -48,6 +48,8 @@
 | PUT /api/pricing/room-price/{id}/calendar | admin или назначенный manager. Pricing проверяет роль и версию тарифа. Периоды и расчёт по ночам доступны публично через существующие GET и POST /api/pricing/calculate |
 | GET /api/pricingrules/{id}, /active, /type/{ruleType}, POST /api/pricingrules, PUT, DELETE /api/pricingrules/{id} | admin |
 | POST /api/booking, GET /api/bookings?guestId=… | guestId совпадает с sub или admin |
+| GET /api/bookings/properties/{propertyId}/stays?start=YYYY-MM-DD&end=YYYY-MM-DD&page=1 | admin или назначенный manager. От 1 до 31 дня, end не включается, страница 25 записей. Заезды, проживания и выезды без профилей гостей. Поступления за весь период по дате заезда |
+| POST /api/bookings/properties/{propertyId}/stays/{id}/check-in, /check-out | Те же права, проверка через Room на каждый запрос. Только брони целиком в этом отеле. 404 при чужом объекте или брони, 409 при неверной дате, статусе или повторе |
 | GET /api/bookings/history?guestId=…&page=1&pageSize=20 | Владелец или admin. Сводка, расходы и страница броней только указанного гостя |
 | POST /internal/payments/totals | Внутренний запрос Booking к Payment с X-Service-Key. Публичного маршрута нет. До 500 ID за запрос |
 | GET /api/booking/{id}, POST /api/booking/{id}/cancel | Владелец или admin, чужая бронь возвращает 404. GET с includeContact=true запрашивает статус контакта после проверки доступа |
@@ -64,7 +66,7 @@
 | POST /payment/webhook | Без JWT, требуется X-Signature и проверка события в payment. Для неизвестного или ещё не готового intent возвращается 503 для повтора. Идентичный повтор принимается, конфликт результата возвращает 409 |
 | /_auth | Внутренний подзапрос Nginx |
 
-В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile. Раздел /manage доступен admin и manager. Room и Pricing проверяют роль через Auth. Для изменения цены управляющим Pricing сверяет номер через Room, используя исходный Bearer. Отсутствие роли даёт 403 на защищённых маршрутах Room и Pricing, чужой объект для управляющего возвращает 404. Назначение manager на объект не даёт доступа к чужим профилям, бронированиям и платежам. У системного admin отдельные права на операции Booking и Payment по таблице выше.
+В UI открыты /, /rooms/:id и /hotels/:id. Вход требуется на /booking, /payment/:bookingId, /confirmation/:bookingId, /my-bookings и /profile. Раздел /manage доступен admin и manager. Room и Pricing проверяют роль через Auth. Для изменения цены управляющим Pricing сверяет номер через Room, используя исходный Bearer. Отсутствие роли даёт 403 на защищённых маршрутах Room и Pricing, чужой объект для управляющего возвращает 404. Назначение manager разрешает работу через журнал отеля и сводку поступлений. Гостевые маршруты чтения и отмены чужих броней, профили и платёжные операции остаются закрытыми. У системного admin отдельные права на операции Booking и Payment по таблице выше.
 
 С релиза 26 за историю, настройки и хаб отвечает notification-service. Gateway и сервис проверяют JWT через auth-service. Маршрутов к Mailpit и базе уведомлений на Gateway нет. В старых версиях с чартом 0.2.0 доступны только прежние адреса истории и хаба через bookings-service.
 

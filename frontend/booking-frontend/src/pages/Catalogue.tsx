@@ -11,6 +11,7 @@ import AmenityEditor from './AmenityEditor';
 import AccountRoles from './AccountRoles';
 import MissingRates from './MissingRates';
 import PropertyAccess from './PropertyAccess';
+import StayRegister from './StayRegister';
 import OccupancyBoard from './OccupancyBoard';
 import RoomCalendar from './RoomCalendar';
 import './catalogue.css';
@@ -78,7 +79,7 @@ function RoomFields({ room, title }: { room?: Room; title: string }) {
 export default function Catalogue() {
   const { sub: owner, role } = useAuth().user!;
   const admin = role === 'admin';
-  const [tool, setTool] = useState<'roles' | 'rates'>();
+  const [tool, setTool] = useState<'roles' | 'rates' | 'stays'>();
   const [showAccess, setShowAccess] = useState(false);
   const [data, setData] = useState<CatalogueData>();
   const [selected, setSelected] = useState(0);
@@ -185,12 +186,14 @@ export default function Catalogue() {
     }} />;
   function refreshProperties() {
     setCalendar(undefined);
+    setTool(undefined);
     setBoardStart('');
     setFocusDay('');
     open();
     setData(undefined);
     setAttempt(n => n + 1);
   }
+  if (tool === 'stays' && hotel) return <StayRegister owner={owner} hotel={hotel} close={refreshProperties} />;
   if (boardStart && hotel && !calendar) return <OccupancyBoard key={hotel.id + ':' + boardStart}
     owner={owner} hotel={hotel} start={boardStart} change={setBoardStart} close={refreshProperties}
     inspect={(id, day) => {
@@ -242,6 +245,8 @@ export default function Catalogue() {
               setShowAccess(false);
               setBoardStart(new Date().toISOString().slice(0, 10));
             }}><Icon name="dates" size={16} /> Occupancy</button>
+            <button onClick={() => { open(); setSelected(hotel.id); setShowAccess(false); setTool('stays'); }}>
+              <Icon name="suitcase" size={16} /> Stay register</button>
             {admin && <button aria-expanded={showAccess} onClick={() => setShowAccess(v => !v)}>Manage access</button>}
             <button onClick={() => openListing({ kind: 'property', item: hotel })}>Edit property</button>
             <button onClick={() => open({ kind: 'unit', hotel })}>+ Add accommodation</button>

@@ -59,7 +59,7 @@ if ($CheckGuest) {
     }
 }
 
-foreach ($path in '/api/booking/notifications','/api/notifications/history','/api/notifications/preferences','/api/notifications/metrics') {
+foreach ($path in '/api/bookings/properties/1/stays','/api/booking/notifications','/api/notifications/history','/api/notifications/preferences','/api/notifications/metrics') {
     $inbox = Invoke-WebRequest @request -Uri "$base$path"
     if ($inbox.StatusCode -ne 401) { throw "Expected private endpoint at $path." }
     Write-Host "PASS anonymous GET $path returned 401."
@@ -67,7 +67,9 @@ foreach ($path in '/api/booking/notifications','/api/notifications/history','/ap
 $pref = Invoke-WebRequest @request -Method Put -Uri "$base/api/notifications/preferences" -Body '{}' -ContentType 'application/json'
 if ($pref.StatusCode -ne 401) { throw 'Expected private email preferences.' }
 Write-Host 'PASS anonymous PUT /api/notifications/preferences returned 401.'
-foreach ($path in '/hubs/booking/negotiate?negotiateVersion=1','/payment/intent','/payment/webhook',
+foreach ($path in '/api/bookings/properties/1/stays/00000000-0000-0000-0000-000000000001/check-in',
+    '/api/bookings/properties/1/stays/00000000-0000-0000-0000-000000000001/check-out',
+    '/hubs/booking/negotiate?negotiateVersion=1','/payment/intent','/payment/webhook',
     '/api/booking/notifications/00000000-0000-0000-0000-000000000001/read',
     '/api/notifications/00000000-0000-0000-0000-000000000001/read') {
     $response = Invoke-WebRequest @request -Uri "$base$path" -Method Post -Body '{}' -ContentType application/json

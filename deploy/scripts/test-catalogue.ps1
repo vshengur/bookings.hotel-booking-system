@@ -2,7 +2,8 @@
 param([Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Tag,
     [ValidatePattern('^[\w.-]+$')][string]$RoomTag = $Tag,
     [ValidatePattern('^[\w.-]+$')][string]$AuthTag = $Tag,
-    [ValidatePattern('^[\w.-]+$')][string]$BookingTag = $Tag, [switch]$Preview, [switch]$CheckBooking)
+    [ValidatePattern('^[\w.-]+$')][string]$BookingTag = $Tag,
+    [ValidatePattern('^[\w.-]+$')][string]$PaymentTag = $BookingTag, [switch]$Preview, [switch]$CheckBooking)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $network = 'catalogue-' + [guid]::NewGuid().ToString('N')
@@ -77,7 +78,7 @@ try {
         $common=@('-e','RabbitMq__Host=rabbitmq','-e','RabbitMq__Username=booking','-e',"RabbitMq__Password=$pw",
             '-e',"BOOKING_SERVICE_KEY=$secret",'-e','ASPNETCORE_URLS=http://+:80')
         $null=Start-CatalogueFixture payment-service ($common+@('-e',"ConnectionStrings__Db=${connection}payment",
-            '-e','ASPNETCORE_ENVIRONMENT=Development','-e','Payment__EnablePspSimulation=true',"hotel-booking/payment-service:$BookingTag"))
+            '-e','ASPNETCORE_ENVIRONMENT=Development','-e','Payment__EnablePspSimulation=true',"hotel-booking/payment-service:$PaymentTag"))
         $null=Start-CatalogueFixture bookings-service ($common+@('-e',"ConnectionStrings__Postgres=${connection}postgres",
             '-e','ConnectionStrings__Mongo=mongodb://mongodb','-e','PaymentService__Url=http://payment-service:80',
             '-e','RoomService__Url=http://room-service:8083','-e','PricingService__Url=http://pricing-service:5003',
@@ -433,7 +434,18 @@ server {
         if ($support.guestId -ne $owner -or $support.totalPrice -ne $booked.totalPrice) { throw 'Admin booking mismatch' }
         $currentGrid=Invoke-CatalogueCheck GET $board 200 -Token $first
         if ($currentGrid.periods[0].status -ne 'held') { throw 'Missing guest hold on manager board' }
-        Write-Host 'PASS admin can read a guest booking and assigned manager can only see occupancy'
+        $desk="/api/bookings/properties/$($room.hotel_id)/stays"
+        $list="${desk}?start=$($dates.start)&end=$($dates.end)"
+        $null=Invoke-CatalogueCheck GET $list 403 -Token $guest
+        $null=Invoke-CatalogueCheck GET $list 404 -Token $second
+        $null=Invoke-CatalogueCheck GET "$list&page=0" 400 -Token $first
+        $null=Invoke-CatalogueCheck POST "$desk/$bookingId/check-in" 409 -Token $first
+        $null=Invoke-CatalogueCheck POST "$desk/$bookingId/check-in" 404 -Token $second
+        $null=Invoke-CatalogueCheck POST "$desk/$bookingId/check-out" 403 -Token $guest
+        $initial=Invoke-CatalogueCheck GET $list 200 -Token $first
+        if ($initial.total -ne 1 -or $initial.stays[0].id -ne $bookingId -or
+            ($initial|ConvertTo-Json -Depth 8) -match 'guestId|guestContact|email|checkedInBy|checkedOutBy') { throw 'Unexpected desk data' }
+        Write-Host 'PASS scoped stays without guest information'
         if ($booked.totalPrice -ne '415.51 EUR') { throw 'Booking snapshot changed after repricing' }
         Wait-Catalogue 'payment of 415.51 EUR' {
             (Invoke-CatalogueSql payment "SELECT amount FROM payment_intents WHERE booking_id='$bookingId' AND status='created'") -eq '41551'
@@ -450,6 +462,53 @@ server {
             Wait-Catalogue 'confirmed occupancy' {
                 $afterPayment=Invoke-CatalogueCheck GET $board 200 -Token $first
                 $afterPayment.periods[0].status -eq 'booked'
+            }
+        }
+        if (!$Preview) {
+            $paid=Invoke-CatalogueCheck GET $list 200 -Token $admin
+            if ($paid.payments[0].net -ne 415.51 -or $paid.payments[0].refunded -ne 0) { throw 'Incorrect receipt totals' }
+            $null=Invoke-CatalogueCheck POST "$desk/$bookingId/check-in" 409 -Token $first
+        }
+        # Отдельный заезд сегодня, чтобы не менять дату брони, уже проверенной на шахматке.
+        $today=[datetime]::UtcNow.Date
+        $arrivalId=[guid]::NewGuid()
+        $arrival=@{guestId=$owner;bookingId=$arrivalId;checkIn=$today.ToString('yyyy-MM-dd');checkOut=$today.AddDays(1).ToString('yyyy-MM-dd');
+            items=@(@{roomId=$id;adults=1;children=0;nights=1;pricePerNight=@{amount=132.75;currency='EUR'}})}
+        $null=Invoke-CatalogueCheck POST /api/booking 202 $arrival $guest
+        Wait-Catalogue 'arrival payment' {
+            (Invoke-CatalogueSql payment "SELECT amount FROM payment_intents WHERE booking_id='$arrivalId' AND status='created'") -eq '13275'
+        }
+        $null=Invoke-CatalogueCheck POST "/payment/simulate/${arrivalId}?scenario=success" 200 -Token $guest
+        Wait-Catalogue 'arrival confirmation' {
+            (Invoke-CatalogueCheck GET "/api/booking/$arrivalId" 200 -Token $guest).status -eq 'Confirmed'
+        }
+        # Проживание с выездом сегодня существует только в одноразовой БД.
+        $departureId=[guid]::NewGuid()
+        Invoke-CatalogueSql postgres @"
+INSERT INTO bookings(id,guest_id,check_in_date,check_out_date,status,created_at_utc,confirmed_at_utc,hold_minutes,checked_in_at_utc,checked_in_by)
+SELECT '$departureId',guest_id,check_in_date-1,check_in_date,status,created_at_utc-interval '1 day',confirmed_at_utc-interval '1 day',hold_minutes,now()-interval '1 day','$ava'
+FROM bookings WHERE id='$arrivalId';
+INSERT INTO booking_line_items(id,booking_id,room_id,adults,children,nights,ppn_amount,ppn_currency)
+SELECT gen_random_uuid(),'$departureId',room_id,adults,children,nights,ppn_amount,ppn_currency FROM booking_line_items WHERE booking_id='$arrivalId';
+"@
+        $todayList="${desk}?start=$($arrival.checkIn)&end=$($arrival.checkOut)"
+        $arrivals=Invoke-CatalogueCheck GET $todayList 200 -Token $first
+        if ($arrivals.total -ne 2 -or !$arrivals.stays[0].canCheckOut -or !$arrivals.stays[1].canCheckIn -or $arrivals.payments[0].net -ne 132.75) { throw 'Arrival missing' }
+        $null=Invoke-CatalogueCheck DELETE "$access/$ava" 204
+        $null=Invoke-CatalogueCheck GET $todayList 404 -Token $first
+        $null=Invoke-CatalogueCheck POST "$desk/$arrivalId/check-in" 404 -Token $first
+        $null=Invoke-CatalogueCheck PUT "$access/$ava" 204
+        if (!$Preview) {
+            $null=Invoke-CatalogueCheck POST "$desk/$departureId/check-out" 204 -Token $first
+            $null=Invoke-CatalogueCheck POST "$desk/$departureId/check-out" 409 -Token $first
+            $null=Invoke-CatalogueCheck POST "$desk/$arrivalId/check-in" 204 -Token $first
+            $null=Invoke-CatalogueCheck POST "$desk/$arrivalId/check-in" 409 -Token $admin
+            $null=Invoke-CatalogueCheck POST "$desk/$arrivalId/check-out" 409 -Token $first
+            $null=Invoke-CatalogueCheck POST "/api/booking/$arrivalId/cancel" 409 @{reason='After arrival'} $guest
+            $null=Invoke-CatalogueCheck POST "/api/booking/$bookingId/cancel" 204 @{reason='Refund test'} $guest
+            Wait-Catalogue 'refund totals' {
+                $refund=(Invoke-CatalogueCheck GET $list 200 -Token $first).payments[0]
+                $refund.gross -eq 415.51 -and $refund.net -eq 0 -and $refund.refunded -eq 415.51
             }
         }
         Write-Host 'PASS frozen booking and payment total after rate reset'
