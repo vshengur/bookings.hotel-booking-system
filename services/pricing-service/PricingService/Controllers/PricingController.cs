@@ -63,7 +63,7 @@ public class PricingController : ControllerBase
     [ServiceFilter(typeof(RateAccessFilter))]
     public async Task<IActionResult> CreateMissingRates([FromBody] BaseRateBatch batch, CancellationToken cancellationToken)
     {
-        await _pricingService.CreateMissingRatesAsync(batch.VerifiedRooms, batch.BasePrice, cancellationToken);
+        await _pricingService.CreateMissingRatesAsync(batch.VerifiedRooms, batch.ResolveRates(), cancellationToken);
         return NoContent();
     }
 

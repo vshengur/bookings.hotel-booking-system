@@ -444,6 +444,10 @@ export function changePropertyRole(owner: string, account: RoleAccount, role: Ro
   return manage<void>(owner, '/api/auth/property-roles/' + encodeURIComponent(account.id), 'PUT', { role, version: account.version });
 }
 
+export function importMissingRates(owner: string, rates: import('../rateSheet').RateRow[]) {
+  return manage<void>(owner, '/api/pricing/room-price/batch', 'POST', { rates });
+}
+
 export function createMissingRates(owner: string, roomIds: number[], basePrice: number) {
   return manage<void>(owner, '/api/pricing/room-price/batch', 'POST', { roomIds, basePrice });
 }

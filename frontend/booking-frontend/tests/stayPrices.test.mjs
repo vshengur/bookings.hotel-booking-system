@@ -1,3 +1,4 @@
+import { rateTemplate, parseRateSheet } from '../src/rateSheet.ts';
 import { amenityOptions, hasAmenities, amenityFields } from '../src/amenities.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,4 +55,31 @@ test('amenity form retains existing metadata and supports clearing the list', ()
   const wifi = { name: 'WiFi', description: 'Free', amenity_type: 'basic', icon_url: 'https://example.invalid/icon' };
   data.append('amenity', JSON.stringify(wifi));
   assert.deepEqual(amenityFields(data), [wifi]);
+});
+
+test('CSV keeps quoted labels and padded numbers, skips blanks and accepts decimal commas', () => {
+  const units = rooms.map(r => ({ ...r, room_number: r.id === 2 ? '=x' : '001' }));
+  const hotels = new Map([[1, '=Сад; "Юг"\nA']]);
+  const lines = rateTemplate(units, hotels).trimEnd().split('\r\n');
+  assert.match(lines[1], /"Hotel 1 · =Сад; ""Юг"" A";"Room 001"/);
+  assert.match(lines[2], /"Room =x"/);
+  lines[1] += '23,45';
+  lines[3] += '0.01';
+  const csv = lines.join('\n');
+  assert.deepEqual(parseRateSheet(csv, units, hotels), [{ roomId: 1, basePrice: 23.45 }, { roomId: 3, basePrice: 0.01 }]);
+  assert.throws(() => parseRateSheet(csv + '\n' + lines[1], units, hotels), /duplicate/);
+  assert.throws(() => parseRateSheet(csv, units.slice(1), hotels), /Row 2/);
+  assert.throws(() => parseRateSheet(csv.replace('001', '002'), units, hotels), /Row 2/);
+  assert.throws(() => parseRateSheet(rateTemplate(units, hotels), units, hotels), /at least one/);
+  for (const price of ['-1', '1e2', '0', '0.001', '100000000', '=1+2', '5;5', '"']) {
+    assert.throws(() => parseRateSheet(csv.replace('23,45', price), units, hotels), /Row 2/);
+  }
+});
+
+test('CSV accepts comma-delimited sheets and enforces a 100 room limit', () => {
+  const units = Array.from({ length: 101 }, (_, i) => ({ id: i+1, hotel_id: 1, room_number: 'A' }));
+  const hotels = new Map([[1, 'Inn']]);
+  const csv = rateTemplate(units, hotels).replaceAll(';', ',').replaceAll(',\r\n', ',100\r\n');
+  assert.equal(parseRateSheet(csv, units, hotels).length, 100);
+  assert.throws(() => parseRateSheet(csv + '101,Hotel 1 · Inn,Room A,23', units, hotels), /100/);
 });

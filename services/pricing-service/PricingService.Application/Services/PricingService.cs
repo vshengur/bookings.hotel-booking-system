@@ -148,13 +148,16 @@ public class PricingService : IPricingService
         return prices.Select(MapToDto);
     }
 
-    public async Task CreateMissingRatesAsync(RateUnit[] rooms, decimal amount, CancellationToken cancellationToken)
+    public async Task CreateMissingRatesAsync(RateUnit[] rooms, RequestedRate[] rates, CancellationToken cancellationToken)
     {
-        ValidateAmount(amount);
         var ids = rooms.Select(r => r.Id).Distinct().ToArray();
         if (rooms.Length is < 1 or > 100 || ids.Length != rooms.Length ||
             rooms.Any(r => r.Id <= 0 || string.IsNullOrWhiteSpace(r.RoomType)))
             throw new ArgumentException("Select up to 100 distinct rooms.");
+        var amounts = rates.ToDictionary(r => r.RoomId, r => r.BasePrice);
+        if (amounts.Count != rooms.Length || !ids.All(amounts.ContainsKey))
+            throw new ArgumentException("Each verified room requires exactly one price.");
+        foreach (var amount in amounts.Values) ValidateAmount(amount);
         if (await _unitOfWork.RoomPrices.AnyActiveAsync(ids, cancellationToken))
             throw new PricingConflictException("A selected room already has an active rate.");
 
@@ -163,7 +166,7 @@ public class PricingService : IPricingService
         {
             await _unitOfWork.RoomPrices.AddAsync(new RoomPrice
             {
-                RoomId = room.Id, RoomType = room.RoomType, BasePrice = amount, Currency = "EUR",
+                RoomId = room.Id, RoomType = room.RoomType, BasePrice = amounts[room.Id], Currency = "EUR",
                 ValidFrom = now, IsActive = true, CreatedAt = now, UpdatedAt = now
             }, cancellationToken);
         }

@@ -27,9 +27,6 @@ spec:
         - name: imageTags.guest-service
           value: rates-1221-05
           forceString: true
-        - name: imageTags.pricing-service
-          value: studio-1221-08
-          forceString: true
         - name: imageTags.room-service
           value: amenities-1223-01
           forceString: true
@@ -37,7 +34,10 @@ spec:
           value: staff-1223-02
           forceString: true
         - name: imageTags.booking-frontend
-          value: staff-1223-02
+          value: import-1223-03
+          forceString: true
+        - name: imageTags.pricing-service
+          value: import-1223-03
           forceString: true
   destination:
     server: https://kubernetes.default.svc

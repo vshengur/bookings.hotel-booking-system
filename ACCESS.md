@@ -40,7 +40,7 @@
 | POST /api/rooms и PUT, DELETE /api/rooms/{id} | admin |
 | POST /api/rooms/{id}/reserve, /confirm, /release | Только bookings с X-Service-Key, gateway удаляет ключ |
 | GET /api/pricing/active, /api/pricing/room/{roomId} и POST /api/pricing/calculate | Публичные |
-| POST /api/pricing/room-price/batch | admin или manager всех указанных объектов. От 1 до 100 разных номеров, одна базовая цена в EUR. 404 при недоступном номере, 409 при существующем тарифе. Сохранение одной транзакцией |
+| POST /api/pricing/room-price/batch | admin или manager всех указанных объектов. От 1 до 100 разных номеров, одна цена в EUR для `roomIds` через `basePrice` либо массив `rates` с парами `roomId` и `basePrice` в EUR. Совмещать форматы нельзя. 404 при недоступном номере, 409 при существующем тарифе. Сохранение одной транзакцией |
 | POST /internal/units/rate-access | Внутри сети Room проверяет Bearer исходного admin или manager и возвращает типы номеров, только если доступен весь список |
 | POST /api/pricing/room-price и PUT /api/pricing/room-price/{id} | admin или назначенный manager. Изменение номера в запросе не меняет владельца тарифа |
 | DELETE /api/pricing/room-price/{id} и деактивация через PUT | Только admin |

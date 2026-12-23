@@ -67,7 +67,7 @@ public sealed class RateAccessFilter(IUnitOfWork store) : IAsyncActionFilter
         var http = context.HttpContext;
         if (context.ActionArguments.Values.OfType<BaseRateBatch>().SingleOrDefault() is { } batch)
         {
-            var ids = batch.RoomIds;
+            var ids = batch.ResolveRates().Select(r => r.RoomId).ToArray();
             if (ids is not { Length: > 0 and <= 100 } || ids.Any(id => id <= 0) || ids.Distinct().Count() != ids.Length)
             {
                 context.Result = new BadRequestResult();

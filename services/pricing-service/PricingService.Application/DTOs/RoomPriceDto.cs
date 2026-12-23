@@ -45,8 +45,19 @@ public sealed class CalendarChange
     public required long Revision { get; init; }
 }
 
-public sealed record BaseRateBatch(long[] RoomIds, decimal BasePrice)
+public sealed record RequestedRate(long RoomId, decimal BasePrice);
+
+public sealed record BaseRateBatch(long[]? RoomIds, decimal? BasePrice, RequestedRate[]? Rates)
 {
+    public RequestedRate[] ResolveRates() => (RoomIds, BasePrice, Rates) switch
+    {
+        ({ Length: > 0 and <= 100 } ids, decimal amount, null) =>
+            ids.Select(id => new RequestedRate(id, amount)).ToArray(),
+        (null, null, { Length: > 0 and <= 100 } rates) when rates.All(r => r is not null) => rates,
+        _ => []
+    };
+
+
     [System.Text.Json.Serialization.JsonIgnore]
     public RateUnit[] VerifiedRooms { get; set; } = [];
 }

@@ -357,6 +357,24 @@ server {
             $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
         }
     }
+    $extra.room.room_number='R1'
+    $r1=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
+    $extra.room.room_number='R2'
+    $r2=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
+    $rates=@{rates=@(@{roomId=$r2.id;basePrice=97.36},@{roomId=$r1.id;basePrice=69})}
+    $null=Invoke-CatalogueCheck POST $batchPath 400 ($rates+$batch) $second
+    $null=Invoke-CatalogueCheck POST $batchPath 400 @{rates=@($rates.rates[0],$rates.rates[0])} $second
+    $null=Invoke-CatalogueCheck POST $batchPath 400 @{rates=@($rates.rates[0],@{roomId=$r1.id;basePrice=0.001})} $second
+    $null=Invoke-CatalogueCheck POST $batchPath 404 @{rates=@($rates.rates[0],@{roomId=$id;basePrice=50})} $second
+    $null=Invoke-CatalogueCheck POST $batchPath 409 @{rates=@($rates.rates[1],@{roomId=$c2;basePrice=50})} $second
+    $null=Invoke-CatalogueCheck POST $batchPath 204 $rates $second
+    $null=Invoke-CatalogueCheck POST $batchPath 409 $rates $second
+    foreach ($item in $rates.rates) {
+        $saved=Invoke-CatalogueCheck GET "/api/pricing/room/$($item.roomId)" 200
+        if ($saved.basePrice -ne $item.basePrice) { throw 'Imported rate mismatch' }
+        $null=Invoke-CatalogueCheck GET "/api/rooms/$($item.roomId)" 404
+    }
+    Write-Host 'PASS room-specific rates, atomic validation, conflict, ownership and drafts'
     $staff=@{email='local@example.invalid';password=[guid]::NewGuid().ToString('N')}
     ($staff+@{name='Local';role='manager'}) | ConvertTo-Json -Compress | docker exec -i $auth ./bookings-auth-service provision-staff | Out-Null
     $session=(Invoke-CatalogueCheck POST /api/auth/staff/login 200 $staff '').token

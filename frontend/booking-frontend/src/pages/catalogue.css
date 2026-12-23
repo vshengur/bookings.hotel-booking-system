@@ -120,3 +120,8 @@
   .studio .role-person b { display: none; }
   .rate-list { max-height: 42vh; }
 }
+.rate-sheet { border-top: 1px solid var(--line); padding-top: 1.25rem; display: grid; gap: .75rem; min-width: 0; }
+.rate-sheet h2 { margin: 0; }
+.studio .rate-sheet input[type=file] { font-size: .9rem; width: 100%; min-width: 0; padding: .55rem; box-sizing: border-box; }
+.rate-sheet label { min-width: 0; }
+.rate-sheet button { white-space: normal; }

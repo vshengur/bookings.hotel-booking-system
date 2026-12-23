@@ -46,7 +46,12 @@ public class PricingValidationTests
         uow.SetupGet(x => x.RoomPrices).Returns(repo.Object);
         var service = new Application.Services.PricingService(uow.Object, [], NullLogger<Application.Services.PricingService>.Instance);
         var rooms = Enumerable.Range(1, 101).Select(i => new RateUnit(i, "Twin")).ToArray();
-        Task Save(RateUnit[] units) => service.CreateMissingRatesAsync(units, 23.99m, CancellationToken.None);
+        Task Save(RateUnit[] units) => service.CreateMissingRatesAsync(units,
+            units.Select(r => new RequestedRate(r.Id, 23.99m)).ToArray(), CancellationToken.None);
+        Assert.ThrowsAsync<ArgumentException>(() => service.CreateMissingRatesAsync(rooms[..2],
+            [new(1, 20), new(2, 0.001m)], CancellationToken.None));
+        Assert.ThrowsAsync<ArgumentException>(() => service.CreateMissingRatesAsync(rooms[..2],
+            [new(1, 20), new(3, 15)], CancellationToken.None));
         Assert.ThrowsAsync<ArgumentException>(() => Save([]));
         Assert.ThrowsAsync<ArgumentException>(() => Save(rooms));
         Assert.ThrowsAsync<ArgumentException>(() => Save([rooms[0], rooms[0]]));

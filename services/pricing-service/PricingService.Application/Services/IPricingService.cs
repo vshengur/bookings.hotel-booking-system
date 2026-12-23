@@ -10,7 +10,7 @@ public interface IPricingService
     Task<PriceCalculationResponse> CalculatePriceAsync(PriceCalculationRequest request, CancellationToken cancellationToken = default);
     Task<RoomPriceDto?> GetRoomPriceAsync(long roomId, CancellationToken cancellationToken = default);
     Task<IEnumerable<RoomPriceDto>> GetAllActivePricesAsync(CancellationToken cancellationToken = default);
-    Task CreateMissingRatesAsync(RateUnit[] rooms, decimal amount, CancellationToken cancellationToken);
+    Task CreateMissingRatesAsync(RateUnit[] rooms, RequestedRate[] rates, CancellationToken cancellationToken);
     Task<RoomPriceDto> CreateRoomPriceAsync(CreateRoomPriceRequest request, CancellationToken cancellationToken = default);
     Task<RoomPriceDto?> UpdateRoomPriceAsync(long id, UpdateRoomPriceRequest request, CancellationToken cancellationToken = default);
     Task<RoomPriceDto> ChangeCalendarAsync(long id, CalendarChange change, CancellationToken cancellationToken = default);
