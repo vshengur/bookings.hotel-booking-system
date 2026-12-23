@@ -253,11 +253,11 @@ export type CatalogueData = { hotels: Versioned<Hotel>[]; rooms: Versioned<Room>
 export type Listing = { kind: 'property'; item: Versioned<Hotel> } | { kind: 'unit'; item: Versioned<Room> };
 export type GalleryPhoto = { url: string; title: string; description?: string };
 type ListingFields = Omit<Hotel, 'id' | 'images'> | Pick<Room,
-  'room_number' | 'room_type' | 'floor' | 'capacity' | 'bed_type' | 'size' | 'description'>;
+  'room_number' | 'room_type' | 'floor' | 'capacity' | 'bed_type' | 'size' | 'description' | 'amenities'>;
 export type Draft = {
   hotel_id?: number;
   property?: Omit<Hotel, 'id' | 'images'> & { photo: string };
-  room: Omit<Room, 'id' | 'hotel' | 'hotel_id' | 'is_active' | 'amenities' | 'images'> & {
+  room: Omit<Room, 'id' | 'hotel' | 'hotel_id' | 'is_active' | 'images'> & {
     images: { url: string; is_primary: boolean }[];
   };
 };

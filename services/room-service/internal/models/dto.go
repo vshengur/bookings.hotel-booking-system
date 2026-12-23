@@ -57,13 +57,14 @@ type PropertyEdit struct {
 
 type UnitEdit struct {
 	CatalogueEdit
-	RoomNumber  string  `json:"room_number" binding:"required,max=50"`
-	RoomType    string  `json:"room_type" binding:"required,max=50"`
-	Floor       *int    `json:"floor" binding:"required,min=-10,max=250"`
-	Capacity    int     `json:"capacity" binding:"required,min=1,max=20"`
-	BedType     string  `json:"bed_type" binding:"required,max=100"`
-	Size        float64 `json:"size" binding:"required,min=0.01,max=99999999"`
-	Description *string `json:"description" binding:"required,max=2000"`
+	Amenities   []AmenityRequest `json:"amenities,omitempty"`
+	RoomNumber  string           `json:"room_number" binding:"required,max=50"`
+	RoomType    string           `json:"room_type" binding:"required,max=50"`
+	Floor       *int             `json:"floor" binding:"required,min=-10,max=250"`
+	Capacity    int              `json:"capacity" binding:"required,min=1,max=20"`
+	BedType     string           `json:"bed_type" binding:"required,max=100"`
+	Size        float64          `json:"size" binding:"required,min=0.01,max=99999999"`
+	Description *string          `json:"description" binding:"required,max=2000"`
 }
 
 type DraftRequest struct {

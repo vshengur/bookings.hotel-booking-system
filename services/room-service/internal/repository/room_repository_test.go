@@ -133,6 +133,77 @@ func TestCatalogueDraft(t *testing.T) {
 	}
 }
 
+func TestAmenityEditsAndStays(t *testing.T) {
+	repo, db := testRepository(t)
+	read := func() *models.Room {
+		t.Helper()
+		room, err := repo.GetByID(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return room
+	}
+	room := read()
+	room.Amenities = []models.RoomAmenity{{Name: "WiFi", AmenityType: "basic", Description: "Fast"}}
+	if err := repo.EditUnit(room); err != nil {
+		t.Fatal(err)
+	}
+	room = read()
+	if len(room.Amenities) != 1 {
+		t.Fatal("missing amenity")
+	}
+	wifi := room.Amenities[0]
+	room.Amenities = nil
+	if err := repo.EditUnit(room); err != nil {
+		t.Fatal(err)
+	}
+	room = read()
+	if len(room.Amenities) != 1 || room.Amenities[0].ID != wifi.ID {
+		t.Fatal("omitted amenities lost")
+	}
+	start, end := period()
+	if _, err := repo.ReserveRoom(1, start, end, "protected", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	room.Amenities = append(room.Amenities, models.RoomAmenity{Name: "TV", AmenityType: "entertainment"})
+	if err := repo.EditUnit(room); err != nil {
+		t.Fatal(err)
+	}
+	for _, confirmed := range []bool{false, true} {
+		if confirmed {
+			if err := repo.ConfirmRoom(1, "protected"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		room = read()
+		room.Amenities = []models.RoomAmenity{}
+		if !errors.Is(repo.EditUnit(room), models.ErrBookedListing) || !errors.Is(repo.Update(room), models.ErrBookedListing) {
+			t.Fatal("removed promised amenities")
+		}
+		room = read()
+		room.Amenities[0].Description = "Changed"
+		if !errors.Is(repo.EditUnit(room), models.ErrBookedListing) {
+			t.Fatal("changed promised amenity")
+		}
+	}
+	if err := repo.ReleaseRoom(1, "protected"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE room_amenities ADD CONSTRAINT test_failure CHECK(name <> 'Bad')").Error; err != nil {
+		t.Fatal(err)
+	}
+	room = read()
+	room.Amenities = []models.RoomAmenity{{Name: "Bad", AmenityType: "basic"}}
+	if repo.EditUnit(room) == nil || len(read().Amenities) != 2 {
+		t.Fatal("partial amenity write")
+	}
+	room = read()
+	room.Amenities = []models.RoomAmenity{}
+	if err := repo.EditUnit(room); err != nil || len(read().Amenities) != 0 {
+		t.Fatalf("clear failed: %v", err)
+	}
+}
+
 func TestCatalogueEditsPreserveStaysAndCheckVersions(t *testing.T) {
 	repo, db := testRepository(t)
 	must := func(err error) {

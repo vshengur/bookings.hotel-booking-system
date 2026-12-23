@@ -9,6 +9,7 @@ import { useNightlyRate } from '../useNightlyRate';
 import { ACCOMMODATION_TYPE_LABEL, type Room } from '../types';
 import { previewUrl } from '../photo';
 import Icon from '../components/Icon';
+import { hasAmenities, label } from '../amenities';
 import { defaultPrices, withinBudget, type PriceFilter } from '../stayPrices';
 import StayPrice from '../components/StayPrice';
 
@@ -29,12 +30,15 @@ export default function HotelPage() {
   const { state } = useLocation();
   const [showAll, setShowAll] = useState(false);
   const prices: PriceFilter = state?.prices ?? defaultPrices;
+  const amenities: string[] = showAll ? [] : state?.amenities ?? [];
   const hasBudget = !showAll && !!(prices.min || prices.max || prices.currency);
   const filtered = hasBudget && pricing.ready;
-  const matching = filtered ? rooms?.filter(room => {
+  const matching = rooms?.filter(room => {
+    if (!hasAmenities(room, amenities)) return false;
+    if (!filtered) return true;
     const rate = pricing.rate(room);
     return withinBudget(rate.total, rate.currency, prices);
-  }) : rooms;
+  });
   const ordered = personalised ? matching?.slice().sort((a, b) =>
     Number(b.room_type.toLowerCase() === preferredType) - Number(a.room_type.toLowerCase() === preferredType)
     || floorDirection * (a.floor - b.floor)) : matching;
@@ -63,10 +67,13 @@ export default function HotelPage() {
       </div>}
       <h2>Available accommodation</h2>
       {hasBudget && !pricing.ready && (pricing.error
-        ? <p role="alert">Prices unavailable. Showing all rooms. <button onClick={pricing.reload}>Retry prices</button></p>
+        ? <p role="alert">Prices unavailable. Budget filter paused. <button onClick={pricing.reload}>Retry prices</button></p>
         : <p role="status">Checking your budget…</p>)}
-      {filtered && rooms?.length !== matching?.length && <div className="price-summary">
-        <span>{matching?.length ? 'Showing stays within your budget' : 'No stays match your budget'} · {prices.min || '0'} – {prices.max || 'Any'} {prices.currency}</span>
+      {(filtered || amenities.length > 0) && (rooms?.length !== matching?.length || amenities.length > 0) &&
+        <div className="price-summary">
+        <span>{matching?.length ? 'Matching rooms' : 'No rooms match your filters'}
+          {filtered && <> · {prices.min || '0'} – {prices.max || 'Any'} {prices.currency}</>}
+          {amenities.length > 0 && <> · {amenities.map(label).join(' · ')}</>}</span>
         <button onClick={() => setShowAll(true)}>Show all rooms</button>
       </div>}
       {personalised && <p className="room-order-note">Sorted by your room preferences. <Link to="/profile">Manage in profile</Link></p>}
@@ -81,6 +88,10 @@ export default function HotelPage() {
           <div className="room-card-body">
             <h3>{ACCOMMODATION_TYPE_LABEL[room.accommodation_type]} {room.room_number} · {room.room_type}</h3>
             {room.description && <p>{room.description}</p>}
+            {!!room.amenities?.length && <div className="amenity-highlights">
+              {room.amenities.slice(0, 3).map(item => <span key={item.name}>{label(item.name)}</span>)}
+              {room.amenities.length > 3 && <span>+{room.amenities.length - 3}</span>}
+            </div>}
             <p><Icon name="guests" size={16} /> {room.capacity} {room.capacity === 1 ? 'guest' : 'guests'} · {room.size} m² · Floor {room.floor}{room.bed_type && ' · ' + room.bed_type}</p>
           </div>
           <div className="room-card-rate">

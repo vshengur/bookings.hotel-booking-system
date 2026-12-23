@@ -1,3 +1,4 @@
+import { amenityOptions, hasAmenities, label } from '../amenities';
 import Icon from '../components/Icon';
 import GuestsField from '../components/GuestsField';
 import FeaturedHotels from '../components/FeaturedHotels';
@@ -24,6 +25,7 @@ interface SavedResults {
   expandedHotels: number[];
   page?: number;
   filters?: PriceFilter;
+  amenities?: string[];
 }
 
 function readResults(criteria: string): SavedResults {
@@ -57,6 +59,13 @@ export default function SearchPage() {
   const [expandedHotels, setExpandedHotels] = useState<number[]>(savedResults.expandedHotels ?? []);
   const [page, setPage] = useState(savedResults.page ?? 1);
   const [filters, setFilters] = useState(savedResults.filters ?? defaultPrices);
+  const [amenities, setAmenities] = useState<string[]>(savedResults.amenities ?? []);
+  const [showMore, setShowMore] = useState(false);
+  function updateAmenities(next: string[]) {
+    setAmenities(next);
+    setPage(1);
+    setExpandedHotels([]);
+  }
   function updatePrices(next: PriceFilter) {
     setFilters(next);
     setPage(1);
@@ -81,9 +90,9 @@ export default function SearchPage() {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(RESULTS_KEY, JSON.stringify({ rooms, criteria, searched, expandedHotels, page, filters }));
+      sessionStorage.setItem(RESULTS_KEY, JSON.stringify({ rooms, criteria, searched, expandedHotels, page, filters, amenities }));
     } catch { /* Search remains usable without browser storage. */ }
-  }, [rooms, criteria, searched, expandedHotels, page, filters]);
+  }, [rooms, criteria, searched, expandedHotels, page, filters, amenities]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault(); setError(''); setConflictBookings([]); setRooms([]); setSearched(false); setExpandedHotels([]); setPage(1); setLoading(true);
@@ -101,6 +110,8 @@ export default function SearchPage() {
   function clearResults() {
     setSearched(false);
     setFilters(defaultPrices);
+    setAmenities([]);
+    setShowMore(false);
     setRooms([]);
     setConflictBookings([]);
     setError('');
@@ -121,7 +132,10 @@ export default function SearchPage() {
   const active = !!(filters.min || filters.max || filters.currency || filters.order !== 'default');
   const applied = ready && valid && currency && active ? { ...filters, currency } : defaultPrices;
   const waitingForBudget = active && !ready && !pricing.error;
-  const hotelGroups = waitingForBudget ? [] : groupStays(rooms, rates, applied);
+  const options = amenityOptions(rooms, amenities);
+  const visibleOptions = options.filter(([name], index) => showMore || index < 5 || amenities.includes(name));
+  const matching = amenities.length ? rooms.filter(room => hasAmenities(room, amenities)) : rooms;
+  const hotelGroups = waitingForBudget ? [] : groupStays(matching, rates, applied);
   const totalPages = Math.ceil(hotelGroups.length / HOTELS_PER_PAGE);
   const currentPage = Math.max(1, Math.min(page, totalPages || 1));
   const visibleHotels = hotelGroups.slice((currentPage - 1) * HOTELS_PER_PAGE, currentPage * HOTELS_PER_PAGE);
@@ -171,11 +185,11 @@ export default function SearchPage() {
     {loading && <div className="search-loading" role="status">Checking availability…</div>}
     {!searched && !loading && !error && <FeaturedHotels hotels={hotels} />}
     {searched && <div className="section-line">
-      <h2 aria-live="polite">{waitingForBudget ? 'Checking your budget…' : hotelGroups.length ? `${hotelGroups.length} ${hotelGroups.length === 1 ? 'property' : 'properties'} available` : rooms.length ? 'No stays match your budget' : 'No available stays'}</h2>
+      <h2 aria-live="polite">{waitingForBudget ? 'Checking your budget…' : hotelGroups.length ? `${hotelGroups.length} ${hotelGroups.length === 1 ? 'property' : 'properties'} available` : amenities.length ? 'No stays match your filters' : rooms.length ? 'No stays match your budget' : 'No available stays'}</h2>
       <button className="back-btn" onClick={clearResults}>Back to explore</button>
     </div>}
     {searched && rooms.length > 0 && (pricing.error ?
-      <p className="hint" role="alert">Prices unavailable. Showing all options without filters. <button onClick={pricing.reload}>Retry prices</button></p> :
+      <p className="hint" role="alert">Prices unavailable. Showing options without a budget filter. <button onClick={pricing.reload}>Retry prices</button></p> :
       !ready ? <p className="hint" role="status">Checking stay totals…</p> :
       <section className="price-controls" aria-label="Filter by stay total">
         <div><strong>Stay total</strong><span>Per room · {nights} {nights === 1 ? 'night' : 'nights'}</span></div>
@@ -195,7 +209,26 @@ export default function SearchPage() {
         {!currency && <p>Choose a currency to compare prices.</p>}
         {!valid && <p className="error" role="alert">Use up to two decimals and a maximum at least as high as the minimum. Showing all stays.</p>}
       </section>)}
-    {searched && rooms.length > 0 && !waitingForBudget && !hotelGroups.length && <p className="hint">Try a wider range or reset the price filters.</p>}
+    {searched && options.length > 0 && <section className="amenity-search" aria-label="Filter by amenities">
+      <div className="amenity-caption"><strong>Amenities</strong>
+        <span>{amenities.length ? 'All selected in one room' : 'Available rooms per amenity'}</span>
+        {!!amenities.length && <button onClick={() => updateAmenities([])}>Clear amenities</button>}
+      </div>
+      <div className="amenity-pills">
+        {visibleOptions.map(([name, count]) => {
+          const checked = amenities.includes(name);
+          return <button key={name} aria-pressed={checked} onClick={() => updateAmenities(
+            checked ? amenities.filter(item => item !== name) : [...amenities, name])}>
+            {checked && <span aria-hidden="true">✓</span>} {label(name)} <b>{count}</b>
+          </button>;
+        })}
+        {options.length > 5 && <button className="amenity-more" aria-expanded={showMore}
+          onClick={() => setShowMore(!showMore)}>{showMore ? 'Show less' : 'All amenities'}</button>}
+      </div>
+    </section>}
+    {searched && rooms.length > 0 && !waitingForBudget && !hotelGroups.length && <p className="hint">
+      {amenities.length ? 'Try fewer amenities or a wider budget.' : 'Try a wider range or reset the price filters.'}
+    </p>}
     {searched && !rooms.length && <p className="hint">Try different dates, fewer guests or another destination.</p>}
     {pagination}
     <div className="hotel-results" key={currentPage}>{visibleHotels.map(hotelRooms => {
@@ -205,7 +238,7 @@ export default function SearchPage() {
       const preview = hotelRooms.slice(0, 3);
       if (ready && singleCurrency && !preview.includes(best)) preview[2] = best;
       return <article key={hotelId} className="hotel-result-card">
-        <Link to={`/hotels/${hotelId}`} state={{ prices: applied }} className="hotel-card-link">
+        <Link to={`/hotels/${hotelId}`} state={{ prices: applied, amenities }} className="hotel-card-link">
           <div className="hotel-card-image"><PropertyImage hotel={hotel} /></div>
           <div className="hotel-card-info">
             <span className="hotel-card-eyebrow">{PROPERTY_TYPE_LABEL[hotel.property_type] ?? 'Property'} · {hotel.city}, {hotel.country}</span>

@@ -65,6 +65,11 @@ func (s *roomService) EditUnit(id int64, input *models.UnitEdit) error {
 		math.Round(r.Size*100)/100 != r.Size || !validGallery(input.Photos) {
 		return models.ErrInvalidReservation
 	}
+	amenities, err := amenitiesForRoom(id, input.Amenities)
+	if err != nil {
+		return err
+	}
+	r.Amenities = amenities
 	r.Floor, r.Description = *input.Floor, strings.TrimSpace(*input.Description)
 	for i, p := range input.Photos {
 		r.Images = append(r.Images, models.RoomImage{RoomID: id, URL: p.URL, Title: p.Title, Description: p.Description, IsPrimary: i == 0, SortOrder: i})
@@ -93,10 +98,13 @@ func (s *roomService) CreateDraft(req *models.DraftRequest) (*models.Room, error
 	r := req.Room
 	r.RoomNumber, r.RoomType = strings.TrimSpace(r.RoomNumber), strings.TrimSpace(r.RoomType)
 	if r.RoomNumber == "" || r.RoomType == "" || utf8.RuneCountInString(r.RoomType) > 50 || r.Size <= 0 || r.Size > 99999999 ||
-		len(r.Amenities) > 0 || len(r.Images) > 1 || (len(r.Images) > 0 && (!validPhoto(r.Images[0].URL) || len(r.Images[0].URL) > 1000)) {
+		len(r.Images) > 1 || (len(r.Images) > 0 && (!validPhoto(r.Images[0].URL) || len(r.Images[0].URL) > 1000)) {
 		return nil, models.ErrInvalidReservation
 	}
-	room := newRoom(&models.CreateRoomRequest{HotelID: req.HotelID, RoomFields: *r})
+	room, err := newRoom(&models.CreateRoomRequest{HotelID: req.HotelID, RoomFields: *r})
+	if err != nil {
+		return nil, err
+	}
 	if err := s.repo.CreateDraft(property, room); err != nil {
 		return nil, err
 	}

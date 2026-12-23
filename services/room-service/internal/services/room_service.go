@@ -2,7 +2,9 @@ package services
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vshengur/bookings.room-service/internal/models"
 	"github.com/vshengur/bookings.room-service/internal/repository"
@@ -62,7 +64,10 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 		return nil, fmt.Errorf("accommodation with number %s already exists in this hotel", req.RoomNumber)
 	}
 
-	room := newRoom(req)
+	room, err := newRoom(req)
+	if err != nil {
+		return nil, err
+	}
 	room.IsActive = true
 	if err := s.repo.Create(room); err != nil {
 		logger.Log.Error("Failed to create room", zap.Error(err))
@@ -71,7 +76,7 @@ func (s *roomService) CreateRoom(req *models.CreateRoomRequest) (*models.Room, e
 	return room, nil
 }
 
-func newRoom(req *models.CreateRoomRequest) *models.Room {
+func newRoom(req *models.CreateRoomRequest) (*models.Room, error) {
 	room := &models.Room{
 		HotelID:           req.HotelID,
 		RoomNumber:        req.RoomNumber,
@@ -84,16 +89,11 @@ func newRoom(req *models.CreateRoomRequest) *models.Room {
 		Description:       req.Description,
 	}
 
-	// Add amenities
-	for _, amenityReq := range req.Amenities {
-		amenity := models.RoomAmenity{
-			AmenityType: amenityReq.AmenityType,
-			Name:        amenityReq.Name,
-			Description: amenityReq.Description,
-			IconURL:     amenityReq.IconURL,
-		}
-		room.Amenities = append(room.Amenities, amenity)
+	amenities, err := amenitiesForRoom(0, req.Amenities)
+	if err != nil {
+		return nil, err
 	}
+	room.Amenities = amenities
 
 	// Add images
 	for _, imageReq := range req.Images {
@@ -107,7 +107,7 @@ func newRoom(req *models.CreateRoomRequest) *models.Room {
 		room.Images = append(room.Images, image)
 	}
 
-	return room
+	return room, nil
 }
 
 func (s *roomService) GetHotels() ([]models.Hotel, error) { return s.repo.GetHotels() }
@@ -195,18 +195,10 @@ func (s *roomService) UpdateRoom(id int64, req *models.UpdateRoomRequest) (*mode
 		room.IsActive = *req.IsActive
 	}
 
-	// Update amenities if provided
 	if req.Amenities != nil {
-		room.Amenities = []models.RoomAmenity{}
-		for _, amenityReq := range req.Amenities {
-			amenity := models.RoomAmenity{
-				RoomID:      room.ID,
-				AmenityType: amenityReq.AmenityType,
-				Name:        amenityReq.Name,
-				Description: amenityReq.Description,
-				IconURL:     amenityReq.IconURL,
-			}
-			room.Amenities = append(room.Amenities, amenity)
+		room.Amenities, err = amenitiesForRoom(id, req.Amenities)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -251,6 +243,22 @@ func (s *roomService) DeleteRoom(id int64) error {
 // SearchRooms searches for rooms based on criteria
 func (s *roomService) SearchRooms(req *models.SearchRoomsRequest) (*models.SearchRoomsResponse, error) {
 	logger.Log.Info("Searching rooms", zap.Any("request", req))
+	if len(req.Amenities) > 32 {
+		return nil, models.ErrInvalidReservation
+	}
+	seen := make(map[string]bool)
+	names := make([]string, 0, len(req.Amenities))
+	for _, name := range req.Amenities {
+		name = strings.Join(strings.Fields(name), " ")
+		if name == "" || utf8.RuneCountInString(name) > 200 || strings.ContainsRune(name, 0) {
+			return nil, models.ErrInvalidReservation
+		}
+		if !seen[name] {
+			names = append(names, name)
+			seen[name] = true
+		}
+	}
+	req.Amenities = names
 
 	// Validate dates if provided
 	if req.CheckIn != nil && req.CheckOut != nil {

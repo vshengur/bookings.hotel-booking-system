@@ -127,7 +127,10 @@ func (r *roomRepository) Update(room *models.Room) error {
 		if err := checkUnitEdit(tx, room, true); err != nil {
 			return err
 		}
-		return tx.Omit("Hotel").Session(&gorm.Session{FullSaveAssociations: true}).Save(room).Error
+		if err := saveAmenities(tx, room); err != nil {
+			return err
+		}
+		return tx.Omit("Hotel", "Amenities").Session(&gorm.Session{FullSaveAssociations: true}).Save(room).Error
 	}))
 }
 

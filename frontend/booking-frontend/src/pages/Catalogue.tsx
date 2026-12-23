@@ -6,6 +6,8 @@ import { ACCOMMODATION_TYPE_LABEL, PROPERTY_TYPE_LABEL, type AccommodationType, 
 import Icon from '../components/Icon';
 import PropertyImage from '../components/PropertyImage';
 import ListingEditor from './ListingEditor';
+import { amenityFields } from '../amenities';
+import AmenityEditor from './AmenityEditor';
 import AccountRoles from './AccountRoles';
 import MissingRates from './MissingRates';
 import PropertyAccess from './PropertyAccess';
@@ -22,18 +24,21 @@ function propertyFields(read: ReturnType<typeof reader>) {
     country: read('country'), address: read('address'),
   };
 }
-function roomFields(read: ReturnType<typeof reader>) {
+function roomFields(fields: FormData) {
+  const read = reader(fields);
   return {
+    amenities: amenityFields(fields),
     room_number: read('number'), room_type: read('type'), capacity: Number(read('capacity')),
     bed_type: read('beds'), floor: Number(read('floor')), size: Number(read('size')), description: read('description'),
   };
 }
 function draftFrom(form: HTMLFormElement, edit: Exclude<Editor, { kind: 'rate' }>): Draft {
-  const read = reader(new FormData(form));
+  const fields = new FormData(form);
+  const read = reader(fields);
   return {
     ...(edit.kind === 'unit' ? { hotel_id: edit.hotel.id } : { property: { ...propertyFields(read), photo: read('photo') } }),
     room: {
-      ...roomFields(read), accommodation_type: read('kind') as AccommodationType,
+      ...roomFields(fields), accommodation_type: read('kind') as AccommodationType,
       images: read('roomPhoto') ? [{ url: read('roomPhoto'), is_primary: true }] : [],
     },
   };
@@ -113,7 +118,7 @@ export default function Catalogue() {
     try { sessionStorage.removeItem('hotel_search_results'); } catch { /* optional cache */ }
     openListing();
     setData(undefined);
-    setNotice(saved ? 'Details and photos saved.' : 'Catalogue refreshed. Review the latest details before editing.');
+    setNotice(saved ? 'Listing saved.' : 'Catalogue refreshed. Review the latest details before editing.');
     try {
       setData(await catalogue());
     } catch {
@@ -181,8 +186,8 @@ export default function Catalogue() {
     reload={() => { setCalendar(undefined); open(); setData(undefined); setAttempt(n => n+1); }}
     close={() => { setCalendar(undefined); open(); }} />;
   if (listing) return <ListingEditor owner={owner} listing={listing} cancel={() => openListing()} refresh={refreshListing}
-    readFields={fields => listing.kind === 'property' ? propertyFields(reader(fields)) : roomFields(reader(fields))}>
-    {listing.kind === 'property' ? <PropertyFields hotel={listing.item} /> : <RoomFields room={listing.item} title={hotel!.name} />}
+    readFields={fields => listing.kind === 'property' ? propertyFields(reader(fields)) : roomFields(fields)}>
+    {listing.kind === 'property' ? <PropertyFields hotel={listing.item} /> : <><RoomFields room={listing.item} title={hotel!.name} /><AmenityEditor existing={listing.item.amenities} /></>}
   </ListingEditor>;
   const publish = edit?.kind !== 'rate' || !edit.room.is_active;
   return <div className="studio">
@@ -236,6 +241,7 @@ export default function Catalogue() {
       <fieldset disabled={busy}>{edit.kind !== 'rate' ? <>
         {edit.kind === 'property' && <PropertyFields />}
         <RoomFields title={edit.kind === 'property' ? 'First accommodation' : edit.hotel.name} />
+        <AmenityEditor />
       </> :
         <section className="studio-panel"><small>{hotel?.name}</small><h2>{edit.room.room_number} · {edit.room.room_type}</h2>
           <p>{edit.room.is_active ? 'Published' : 'Draft'} · {currentRate ? money(currentRate.basePrice, currency) + ' per night' : 'No custom rate yet'}</p>

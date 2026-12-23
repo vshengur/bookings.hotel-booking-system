@@ -17,7 +17,7 @@ func (r *roomRepository) Catalogue() (*models.Catalogue, error) {
 	if err := r.hotels(r.db, "id").Preload("Images", photoOrder).Order("name, id").Find(&data.Hotels).Error; err != nil {
 		return nil, err
 	}
-	err := r.hotels(r.db, "hotel_id").Preload("Images", photoOrder).Order("hotel_id, room_number").Find(&data.Rooms).Error
+	err := r.hotels(r.db, "hotel_id").Preload("Amenities", func(db *gorm.DB) *gorm.DB { return db.Order("name, id") }).Preload("Images", photoOrder).Order("hotel_id, room_number").Find(&data.Rooms).Error
 	return &data, err
 }
 
@@ -135,6 +135,50 @@ func checkUnitEdit(tx *gorm.DB, r *models.Room, legacy bool) error {
 	return nil
 }
 
+// Вызывается после блокировки номера и проверки версии. Пропущенное поле сохраняет список.
+func saveAmenities(tx *gorm.DB, room *models.Room) error {
+	if room.Amenities == nil {
+		return nil
+	}
+	var old []models.RoomAmenity
+	if err := tx.Where("room_id=?", room.ID).Find(&old).Error; err != nil {
+		return err
+	}
+	byName := make(map[string]int, len(room.Amenities))
+	for i, a := range room.Amenities {
+		byName[a.Name] = i
+	}
+	var remove []int64
+	for _, a := range old {
+		i, ok := byName[a.Name]
+		if ok {
+			item := room.Amenities[i]
+			if a.AmenityType == item.AmenityType && a.Description == item.Description && a.IconURL == item.IconURL {
+				room.Amenities[i] = a
+				delete(byName, a.Name)
+				continue
+			}
+		}
+		remove = append(remove, a.ID)
+	}
+	if len(remove) > 0 {
+		if err := requireNoStays(tx, []int64{room.ID}); err != nil {
+			return err
+		}
+		if err := tx.Where("room_id=? AND id IN ?", room.ID, remove).Delete(&models.RoomAmenity{}).Error; err != nil {
+			return err
+		}
+	}
+	for _, i := range byName {
+		a := &room.Amenities[i]
+		a.ID, a.RoomID = 0, room.ID
+		if err := tx.Create(a).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *roomRepository) EditUnit(room *models.Room) error {
 	return accommodationWriteError(r.db.Transaction(func(tx *gorm.DB) error {
 		if err := r.lockUnit(tx, room.ID); err != nil {
@@ -143,7 +187,9 @@ func (r *roomRepository) EditUnit(room *models.Room) error {
 		if err := checkUnitEdit(tx, room, false); err != nil {
 			return err
 		}
-		// Leave pricing, the parent property, publication state and amenities untouched.
+		if err := saveAmenities(tx, room); err != nil {
+			return err
+		}
 		if err := tx.Model(&models.Room{}).Where("id=?", room.ID).
 			Select("RoomNumber", "RoomType", "Capacity", "Floor", "BedType", "Size", "Description", "UpdatedAt").Updates(room).Error; err != nil {
 			return err

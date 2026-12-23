@@ -400,3 +400,33 @@ body:has(.lightbox-overlay[open]) { overflow: hidden; }
   .price-controls .price-order { flex-basis: 160px; }
   .price-controls label:has(select):not(.price-order) { flex-basis: 100%; }
 }
+
+.amenity-search { margin: 0 0 1.5rem; }
+.amenity-caption, .amenity-pills, .amenity-highlights { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.amenity-caption { margin-bottom: .65rem; }
+.amenity-caption strong { font: 500 1.4rem var(--serif); color: var(--ink); }
+.amenity-caption > span { font-size: .84rem; color: var(--muted); }
+.amenity-caption button, .amenity-pills .amenity-more {
+  padding: .55rem .75rem; text-decoration: underline; text-underline-offset: .2rem;
+  font-size: .87rem; font-weight: 600; color: var(--sea); background: transparent;
+}
+.amenity-caption button { margin-left: auto; }
+.amenity-editor .amenity-pills { margin: 1rem 0; }
+.amenity-pills button[aria-pressed] {
+  min-height: 42px; max-width: 100%; border-radius: 2rem; font-size: .9rem; padding: .55rem .9rem;
+  border: 1px solid #c8d9d2; color: var(--dark); background: white; font-weight: 500;
+  overflow-wrap: anywhere; white-space: normal;
+}
+.amenity-pills button[aria-pressed]:hover:enabled { border-color: var(--sea); background: var(--mint); }
+.amenity-pills button[aria-pressed=true], .amenity-pills button[aria-pressed=true]:hover:enabled {
+  background: var(--dark); border-color: var(--dark); color: white;
+}
+.amenity-pills b { font-size: .78rem; margin-left: .3rem; font-weight: 600; opacity: .85; }
+.amenity-highlights { margin: .6rem 0; gap: .4rem; }
+.amenity-highlights span { color: var(--dark); font-size: .81rem; background: var(--mint); border-radius: 1rem; padding: .3rem .65rem; }
+.amenity-highlights span, .price-summary span, .amenity-list li { overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 640px) {
+  .amenity-pills { gap: .42rem; }
+  .amenity-pills button[aria-pressed] { min-height: 44px; font-size: .86rem; padding: .5rem .75rem; }
+  .amenity-caption button { margin: 0; padding-left: 0; }
+}

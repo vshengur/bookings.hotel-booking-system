@@ -23,10 +23,10 @@ function errorMessage(err: unknown) {
   if (err instanceof GatewayError) {
     if (err.status === 412) return 'Someone else saved changes. Reload the latest version before editing again.';
     if (err.status === 409) return err.message.includes('active_stay')
-      ? 'An upcoming or ongoing stay protects the location and room details. You can still edit the property name, description and photos.'
+      ? 'An upcoming or ongoing stay protects the location, room details and existing amenities. You can still edit the property name, description and photos.'
       : 'That property or room number already exists.';
     if (err.status === 400) return 'Check the required fields and photo links.';
-    if (err.status === 403) return 'Administrator access is required.';
+    if (err.status === 403) return 'Check your property access and sign in again.';
   }
   return 'Could not confirm the changes. Reload the catalogue to check the result.';
 }

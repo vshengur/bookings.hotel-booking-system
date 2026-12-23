@@ -23,7 +23,7 @@
 | GET /api/guests/{id} | В Compose и начиная с чарта 0.4.0 только admin. Гость обращается через /me |
 | guest.v1.GuestService/GetGuestEmail | Внутренний gRPC на 9090 с отдельным x-service-key для Booking, Payment и Notification. Gateway не публикует этот порт, /health и /metrics Guest Service |
 | GET, POST /api/auth/users и GET, PUT, DELETE /api/auth/users/{id} | admin |
-| GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог |
+| GET /api/hotels, /api/rooms, /api/rooms/search, /api/rooms/{id}, /api/rooms/{id}/availability | Публичный каталог. В search повторите параметр `amenities` для каждого обязательного удобства. Совпасть должны все названия в одном номере |
 | GET /api/rooms/catalogue | admin видит весь каталог, manager видит только назначенные объекты, их номера и черновики |
 | GET /api/rooms/catalogue/managers/:sub/properties | Только admin. Идентификаторы всех объектов управляющего, включая неопубликованные |
 | GET /api/rooms/catalogue/properties/:id/managers | Только admin. Список назначенных UUID |
@@ -31,7 +31,7 @@
 | GET /internal/units/:id/rate-access | Внутренний маршрут Room для Pricing. Проверяет Bearer и доступ к номеру. Через Gateway не публикуется |
 | POST /api/rooms/catalogue | Новый объект создаёт только admin. Добавить номер может также назначенный manager |
 | PUT /api/rooms/catalogue/properties/:id | admin или назначенный manager. Данные и галерея объекта. При действующих резервах и бронях защищены тип и адрес |
-| PUT /api/rooms/catalogue/units/:id | admin или назначенный manager. Данные и галерея варианта. При действующих резервах и бронях доступны только описание и фотографии |
+| PUT /api/rooms/catalogue/units/:id | admin или назначенный manager. Данные, галерея и удобства варианта. При действующих резервах и бронях разрешены описание, фотографии и добавление удобств. Изменение или удаление существующих удобств возвращает 409 |
 | GET /api/rooms/catalogue/units/:id/calendar | admin или назначенный manager. Текущие и будущие периоды занятости без идентификаторов гостей и броней |
 | POST /api/rooms/catalogue/units/:id/blocks | admin или назначенный manager. Закрыть свободные ночи для новых бронирований. При пересечении возвращается 409 |
 | DELETE /api/rooms/catalogue/units/:id/blocks/:block | admin или назначенный manager. Открыть весь период одной ручной блокировки. Для резерва, брони или другого номера возвращается 404 |

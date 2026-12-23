@@ -1,3 +1,4 @@
+import { label as amenityLabel } from '../amenities';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getRoom, checkRoomAvailability, getMyBookings } from '../api/gateway';
@@ -151,7 +152,7 @@ export default function RoomDetailsPage() {
         <>
           <h3>Amenities</h3>
           <ul className="amenity-list">
-            {amenities.map(a => <li key={`${a.amenity_type}-${a.name}`}>{a.name}</li>)}
+            {amenities.map(a => <li key={`${a.amenity_type}-${a.name}`} title={a.description}>{amenityLabel(a.name)}</li>)}
           </ul>
         </>
       )}

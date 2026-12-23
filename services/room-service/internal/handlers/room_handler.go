@@ -42,7 +42,7 @@ func (h *RoomHandler) CreateRoom(c *gin.Context) {
 	room, err := h.service.CreateRoom(&req)
 	if err != nil {
 		logger.Log.Error("Failed to create room", zap.Error(err))
-		if errors.Is(err, models.ErrReservationConflict) {
+		if errors.Is(err, models.ErrReservationConflict) || errors.Is(err, models.ErrInvalidReservation) {
 			writeReservationError(c, err)
 			return
 		}
@@ -153,7 +153,7 @@ func (h *RoomHandler) UpdateRoom(c *gin.Context) {
 			catalogueError(c, err)
 			return
 		}
-		if errors.Is(err, models.ErrReservationConflict) {
+		if errors.Is(err, models.ErrReservationConflict) || errors.Is(err, models.ErrInvalidReservation) {
 			writeReservationError(c, err)
 			return
 		}
@@ -222,6 +222,10 @@ func (h *RoomHandler) SearchRooms(c *gin.Context) {
 
 	response, err := h.service.SearchRooms(&req)
 	if err != nil {
+		if errors.Is(err, models.ErrInvalidReservation) {
+			writeReservationError(c, err)
+			return
+		}
 		logger.Log.Error("Failed to search rooms", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:   "Internal Server Error",

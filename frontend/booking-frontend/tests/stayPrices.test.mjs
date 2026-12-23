@@ -1,3 +1,4 @@
+import { amenityOptions, hasAmenities, amenityFields } from '../src/amenities.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultPrices, groupStays, nightlyRate, validBudget } from '../src/stayPrices.ts';
@@ -34,4 +35,23 @@ test('reject negative, fractional-cent and reversed budgets', () => {
   for (const value of ['-1', '0.001', '10e2', 'x']) {
     assert.equal(validBudget({ ...defaultPrices, max: value }), false);
   }
+});
+
+test('all selected amenities and the budget must match the same room', () => {
+  const choices = rooms.map((room, i) => ({ ...room, amenities:
+    [ ['WiFi'], ['Terrace'], ['WiFi', 'Terrace'], [] ][i].map(name => ({ name })) }));
+  const both = choices.filter(room => hasAmenities(room, ['WiFi', 'Terrace']));
+  assert.deepEqual(both.map(room => room.id), [3]);
+  assert.deepEqual(groupStays(both, rates, { ...defaultPrices, max: '219' }), []);
+  assert.equal(hasAmenities({}, []), true);
+  assert.equal(hasAmenities({}, ['WiFi']), false);
+  assert.deepEqual(amenityOptions(choices, ['TV']), [['Terrace', 2], ['WiFi', 2], ['TV', 0]]);
+});
+
+test('amenity form retains existing metadata and supports clearing the list', () => {
+  const data = new FormData();
+  assert.deepEqual(amenityFields(data), []);
+  const wifi = { name: 'WiFi', description: 'Free', amenity_type: 'basic', icon_url: 'https://example.invalid/icon' };
+  data.append('amenity', JSON.stringify(wifi));
+  assert.deepEqual(amenityFields(data), [wifi]);
 });

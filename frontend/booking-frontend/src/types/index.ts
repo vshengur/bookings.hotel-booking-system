@@ -47,6 +47,7 @@ export const ACCOMMODATION_TYPE_LABEL: Record<AccommodationType, string> = {
 };
 
 export interface Amenity {
+  icon_url?: string;
   amenity_type: string;
   name: string;
   description: string;

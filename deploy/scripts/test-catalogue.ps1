@@ -122,7 +122,13 @@ server {
     $null=Invoke-CatalogueCheck GET /api/rooms/catalogue 403 -Token ''
     $draft=@{property=@{name='Birch House';city='Bath';country='UK';address='11 Park Road';property_type='guesthouse'};
         room=@{room_number='A1';room_type='Double';floor=0;capacity=2;size=25;accommodation_type='room';bed_type='King'}}
+    $wifi=@{name='WiFi';amenity_type='basic';description='Free connection';icon_url='https://example.invalid/wifi.svg'}
+    $terrace=@{name='Terrace';amenity_type='view'}
+    $draft.room.amenities=@($wifi,@{name=' wifi ';amenity_type='basic'})
+    $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 400 $draft
+    $draft.room.amenities=@($wifi)
     $room=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $draft
+    if ($room.amenities[0].name -ne 'WiFi') { throw 'Draft amenity missing' }
     $id=$room.id
     $inventory=Invoke-CatalogueCheck GET /api/rooms/catalogue 200
     if (!($inventory.rooms | Where-Object { $_.id -eq $id -and !$_.is_active })) { throw 'Missing draft' }
@@ -155,6 +161,10 @@ server {
         updated_at=$published.updated_at; description='Light and quiet'; photos=@(
             @{url='https://example.invalid/twin';title='Twin'},@{url='https://example.invalid/garden';title='Garden'})}
     $null=Invoke-CatalogueCheck PUT $propertyPath 403 $hotelEdit $guest
+    $unitEdit.amenities=@($wifi,$terrace)
+    $badAmenity=$unitEdit.Clone()
+    $badAmenity.amenities=@(@{name=' ';amenity_type='basic'})
+    $null=Invoke-CatalogueCheck PUT $unitPath 400 $badAmenity
     $null=Invoke-CatalogueCheck PUT $unitPath 403 $unitEdit $guest
     $null=Invoke-CatalogueCheck PUT $unitPath 400 ($unitEdit+@{is_active=$false})
     $invalid=$unitEdit.Clone()
@@ -199,6 +209,8 @@ server {
     if ($edited.hotel.name -ne 'Birch Lodge' -or $edited.hotel.images[0].title -ne 'House' -or
         $edited.room_number -ne 'A2' -or $edited.size -ne 31.25 -or $edited.images.Count -ne 2 -or
         !$edited.images[0].is_primary -or $edited.images[0].title -ne 'Twin') { throw 'Guest gallery mismatch' }
+    if ($edited.amenities.Count -ne 2) {throw 'Room amenities not updated'}
+    $unitEdit.Remove('amenities')
     $unitEdit.updated_at=$edited.updated_at
     $unitEdit.photos=@()
     $null=Invoke-CatalogueCheck PUT $unitPath 204 $unitEdit
@@ -206,6 +218,12 @@ server {
     $price=Invoke-CatalogueCheck GET "/api/pricing/room/$id" 200 -Token ''
     if ($updated.rooms[0].images -or $updated.rooms[0].hotel.images.Count -ne 1 -or
         $updated.rooms[0].capacity -ne 3 -or $price.basePrice -ne 132.75) { throw 'Unexpected edit side effects' }
+    $byAmenity="/api/rooms/search?hotelId=$($room.hotel_id)&amenities=WiFi&amenities=Terrace"
+    $amenityResults=Invoke-CatalogueCheck GET $byAmenity 200 -Token ''
+    if ($amenityResults.rooms.Count -ne 1 -or $amenityResults.rooms[0].amenities.Count -ne 2 -or
+        ($amenityResults.rooms[0].amenities | Where-Object name -eq 'WiFi').icon_url -ne $wifi.icon_url) {throw 'Amenity metadata lost'}
+    if ((Invoke-CatalogueCheck GET "$byAmenity&amenities=TV" 200 -Token '').rooms.Count) {throw 'Partial amenities matched'}
+    $unitEdit.updated_at=$updated.rooms[0].updated_at
     $startDay=[datetime]::UtcNow.Date.AddDays(7)
     $calendarPath="/api/pricing/room-price/$($created.id)/calendar"
     $override=@{start=$startDay.AddDays(1).ToString('yyyy-MM-dd');end=$startDay.AddDays(2).ToString('yyyy-MM-dd');amount=150.01;revision=$price.revision}
@@ -250,6 +268,7 @@ server {
     $hold=Invoke-CatalogueCheck POST "/api/rooms/$id/reserve" 201 $reservation -Inventory
     foreach($state in 'held','booked') {
         if ($state -eq 'booked') { $null=Invoke-CatalogueCheck POST "/api/rooms/$id/confirm" 200 $reservation -Inventory }
+        $null=Invoke-CatalogueCheck PUT $unitPath 409 ($unitEdit+@{amenities=@()}) $first
         $period=Invoke-CatalogueCheck GET "$unitPath/calendar" 200
         if ($period.status -ne $state -or (Compare-Object @('end','start','status') @($period.PSObject.Properties.Name))) { throw 'Unexpected calendar disclosure or status' }
         $null=Invoke-CatalogueCheck POST "$unitPath/blocks" 409 $dates
@@ -263,6 +282,7 @@ server {
     $otherAccess="/api/rooms/catalogue/properties/$($other.hotel_id)/managers"
     $null=Invoke-CatalogueCheck PUT "$otherAccess/$leo" 204
     $extra=@{hotel_id=$other.hotel_id;room=@{room_number='C2';room_type='Loft';floor=1;capacity=2;size=27;accommodation_type='room';bed_type='King'}}
+    $extra.room.amenities=@($terrace)
     $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 404 $extra $first
     $null=Invoke-CatalogueCheck POST /api/rooms/catalogue 201 $extra $second
     $viewA=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $first
@@ -270,6 +290,12 @@ server {
     if ($viewA.hotels.Count -ne 1 -or $viewA.hotels[0].id -ne $room.hotel_id -or $viewA.rooms.Count -ne 1 -or $viewA.rooms[0].id -ne $id -or
         $viewB.hotels.Count -ne 1 -or $viewB.hotels[0].id -ne $other.hotel_id -or $viewB.rooms.Count -ne 2 -or
         ($viewB.rooms | Where-Object hotel_id -ne $other.hotel_id)) { throw 'Unassigned inventory in manager view' }
+    $c2Draft=$viewB.rooms | Where-Object room_number -eq 'C2'
+    if ($c2Draft.amenities[0].name -ne 'Terrace') {throw 'Manager cannot read draft amenities'}
+    $clear=@{room_number='C2';room_type='Loft';floor=1;capacity=2;size=27;bed_type='King';updated_at=$c2Draft.updated_at;description='';photos=@();amenities=@()}
+    $null=Invoke-CatalogueCheck PUT "/api/rooms/catalogue/units/$($c2Draft.id)" 204 $clear $second
+    $afterClear=Invoke-CatalogueCheck GET /api/rooms/catalogue 200 -Token $second
+    if (($afterClear.rooms | Where-Object room_number -eq 'C2').amenities) { throw 'Amenities not removed' }
     $rate.roomId=$other.id
     $null=Invoke-CatalogueCheck POST /api/pricing/room-price 404 $rate $first
     $newRate=Invoke-CatalogueCheck POST /api/pricing/room-price 201 $rate $second
